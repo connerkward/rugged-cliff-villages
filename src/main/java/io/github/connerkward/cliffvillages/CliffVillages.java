@@ -53,7 +53,7 @@ public final class CliffVillages {
     static final ModConfigSpec SPEC = B.build();
 
     /** Hand placement (River and Canal Villages' /canaltowns place ...) runs on a thread of this name and ignores the worldgen flags and chances. */
-    static boolean forced() { return "canaltowns-place".equals(Thread.currentThread().getName()); }
+    static boolean forced() { return io.github.connerkward.tradewindlib.TradewindLib.forcedPlacement(); }
 
     public CliffVillages(IEventBus modBus, ModContainer container) {
         TYPES.register(modBus);

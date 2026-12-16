@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Jar name: `cliff-villages-neoforge-1.21.1-<version>.jar`.
 
+## [1.0.1]
+
+### Changed
+- Hand placement (`/canaltowns place`) is now detected through Tradewind Lib's `TradewindLib.forcedPlacement()` instead of a thread name. Needs Tradewind Lib 0.4.0 (mod id `tradewind_lib`).
+
 ## [1.0.0]
 
 First release as its own mod, for Minecraft 1.21.1 on NeoForge. Needs Tradewind Lib 0.3.0. The rugged villages were part of River and Canal Villages (`tradewind_canal_villages`) until its 0.6.0.

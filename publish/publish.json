@@ -3,6 +3,7 @@
   "display_name": "Tradewind: Rugged Cliff Villages",
   "slug": "rugged-cliff-villages",
   "summary": "Villages built into rugged terrain: strung across a gorge, beside a waterfall mill, on stilts down a cliff face or terraced up a hillside.",
+  "tagline": "Villages on gorge rims, cliff faces and terraced hillsides",
   "license_id": "MIT",
   "version_from": "gradle.properties",
   "jar": "build/libs/cliff-villages-neoforge-1.21.1-{version}.jar",
