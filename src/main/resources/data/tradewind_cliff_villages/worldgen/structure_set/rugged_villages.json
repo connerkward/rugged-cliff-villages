@@ -1,0 +1,15 @@
+{
+  "structures": [
+    { "structure": "tradewind_cliff_villages:rugged_gorge", "weight": 3 },
+    { "structure": "tradewind_cliff_villages:rugged_waterfall", "weight": 2 },
+    { "structure": "tradewind_cliff_villages:rugged_cliff", "weight": 2 },
+    { "structure": "tradewind_cliff_villages:rugged_terrace", "weight": 1 }
+  ],
+  "placement": {
+    "type": "minecraft:random_spread",
+    "spacing": 24,
+    "separation": 10,
+    "salt": 1347411,
+    "exclusion_zone": { "other_set": "minecraft:villages", "chunk_count": 6 }
+  }
+}

@@ -1,0 +1,31 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="Tradewind: Rugged Cliff Villages"
+authors="Conner Ward"
+description='''Bridge-settlement villages on rugged terrain: a village strung across a gorge, a waterfall mill village, a stilt village on a cliff face, a terraced hillside village, and an illager-razed gorge village. Built for Tectonic-style mountain worlds. Off by default; switch on with ruggedVillages in the config.'''
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="[21.1,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="[${minecraft_version},1.22)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="tradewindlib"
+    type="required"
+    versionRange="[0.3.0,)"
+    ordering="AFTER"
+    side="BOTH"

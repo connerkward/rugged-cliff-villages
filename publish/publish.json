@@ -1,0 +1,47 @@
+{
+  "mod_id": "tradewind_cliff_villages",
+  "display_name": "Tradewind: Rugged Cliff Villages",
+  "slug": "rugged-cliff-villages",
+  "summary": "Villages built into rugged terrain: strung across a gorge, beside a waterfall mill, on stilts down a cliff face or terraced up a hillside.",
+  "license_id": "MIT",
+  "version_from": "gradle.properties",
+  "jar": "build/libs/cliff-villages-neoforge-1.21.1-{version}.jar",
+  "client_side": "required",
+  "server_side": "required",
+  "modrinth_categories": [
+    "worldgen",
+    "adventure"
+  ],
+  "curseforge_categories": [
+    "World Gen"
+  ],
+  "dependencies": [
+    {
+      "name": "Tradewind Lib",
+      "modrinth": "tradewind-lib",
+      "curseforge": "tradewind-lib",
+      "type": "required"
+    }
+  ],
+  "links": {
+    "source": "https://github.com/connerkward/rugged-cliff-villages",
+    "issues": "https://github.com/connerkward/rugged-cliff-villages/issues"
+  },
+  "listing": {
+    "modrinth": "publish/MODRINTH.md",
+    "curseforge": "publish/CURSEFORGE.md",
+    "changelog": "publish/CHANGELOG.md",
+    "icon": "publish/icon.png",
+    "banner": "publish/banner.png"
+  },
+  "gallery": [],
+  "export": {
+    "exclude": [
+      "build/**",
+      "run/**",
+      ".gradle/**",
+      "libs/**"
+    ],
+    "jar_exclude": []
+  }
+}
