@@ -26,6 +26,6 @@ description='''Bridge-settlement villages on rugged terrain: a village strung ac
 [[dependencies.${mod_id}]]
     modId="tradewind_lib"
     type="required"
-    versionRange="[0.4.0,)"
+    versionRange="[0.5.0,)"
     ordering="AFTER"
     side="BOTH"

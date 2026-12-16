@@ -35,7 +35,33 @@
     "icon": "publish/icon.png",
     "banner": "publish/banner.png"
   },
-  "gallery": [],
+  "gallery": [
+    {
+      "file": "cliff-villages-01-gorge-village-covered-bridge.png",
+      "title": "Gorge village and its covered bridge",
+      "description": "Houses on both rims of a gorge, joined by a roofed timber bridge from a stone tower."
+    },
+    {
+      "file": "cliff-villages-02-gorge-from-the-far-rim.png",
+      "title": "The gorge from the far rim",
+      "description": "The bridge and tower seen across the water, the village laid out beyond it."
+    },
+    {
+      "file": "cliff-villages-03-gorge-village-from-above.png",
+      "title": "Gorge village from above",
+      "description": "The street runs onto the bridge; the village sits on the rim above the drop."
+    },
+    {
+      "file": "cliff-villages-04-hillside-village-in-the-snow.png",
+      "title": "Hillside village",
+      "description": "Houses stepped up a snowy slope among the spruce, with a watchtower above."
+    },
+    {
+      "file": "cliff-villages-05-bridge-tower-and-rim-houses.png",
+      "title": "Bridge tower and rim houses",
+      "description": "The tower that anchors the span, with the first houses behind it."
+    }
+  ],
   "export": {
     "exclude": [
       "build/**",
@@ -44,5 +70,9 @@
       "libs/**"
     ],
     "jar_exclude": []
+  },
+  "curseforge": {
+    "project_id": 1878899,
+    "url": "https://www.curseforge.com/minecraft/mc-mods/tradewind-rugged-cliff-villages"
   }
 }

@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Jar name: `cliff-villages-neoforge-1.21.1-<version>.jar`.
 
+## [1.0.2]
+
+### Added
+- `razedCliffVillages` (default true): rugged villages take part in Tradewind Lib's razed-village feature. Needs Tradewind Lib 0.5.0. The illager-razed gorge village keeps its own flag, `ruggedIllagerRazed`.
+
 ## [1.0.1]
 
 ### Changed

@@ -43,6 +43,10 @@ public final class CliffVillages {
     public static final ModConfigSpec.BooleanValue RUGGED_RAZED = B
             .comment("Also generate the illager-razed gorge village (bridge blown mid-span, razed houses, palisade camp). Needs ruggedVillages. false = never.")
             .define("ruggedIllagerRazed", false);
+    public static final ModConfigSpec.BooleanValue RAZED = B
+            .comment("Razed villages (Tradewind Lib): a share of rugged villages generate razed (charred, collapsed houses, no villagers, looted chests; the share is Tradewind Lib's).",
+                     "false = rugged villages are never razed this way (the illager-razed gorge village has its own flag above).")
+            .define("razedCliffVillages", true);
     public static final ModConfigSpec.IntValue SUPPORT_BUILT_CAP = B
             .comment("Rugged villages: tallest built (masonry) part of a support column, in blocks below the floor it carries.",
                      "Below it the column continues as natural terrain blocks shaped as a sloped mound.")
@@ -59,6 +63,7 @@ public final class CliffVillages {
         TYPES.register(modBus);
         PIECES.register(modBus);
         container.registerConfig(ModConfig.Type.COMMON, SPEC);
+        io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX, () -> RAZED.get());
         NeoForge.EVENT_BUS.register(RuggedCommand.class);
     }
 

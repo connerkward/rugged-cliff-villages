@@ -14,6 +14,7 @@ Villages for the places where the ground will not sit still.
 - **Cliff village.** Houses on stilts and platforms down a cliff face.
 - **Terraced village.** Houses stepped up a hillside on terraces.
 - **Razed gorge village.** The gorge village after a raid, with the bridge blown out mid-span and a palisade camp. Off by default.
+- **Razed rugged villages.** A share of the rugged villages can now turn up razed, with burned-out buildings and no villagers. One switch in the config turns it off.
 
 ## Getting started
 Switch rugged villages on in the config (they start off), then explore steep country: they only generate on terrain that is steep enough, so a flat world will not show them.
