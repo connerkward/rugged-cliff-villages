@@ -18,6 +18,6 @@ class RuggedFixtureTest {
     @Test void razed() { assertNotNull(run("razed", "gorge_illager_razed", -40, -1736)); }
     @Test void cliff() { assertNotNull(run("cliff", "cliff", 1064, -1512)); }
     @Test void terrace() { assertNotNull(run("terrace", "terrace", -8, -1528)); }
-    @Test void waterfall1() { assertNotNull(run("waterfall1", "waterfall", 1720, 872)); }
+    @Test void waterfall1() { assertNull(run("waterfall1", "waterfall", 1720, 872), "no Streams plan: the noise terrain alone no longer yields a waterfall village"); }
     @Test void waterfall2() { assertNull(run("waterfall2", "waterfall", 2440, 1032)); }
 }

@@ -29,3 +29,10 @@ description='''Bridge-settlement villages on rugged terrain: a village strung ac
     versionRange="[0.5.0,)"
     ordering="AFTER"
     side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="create"
+    type="optional"
+    versionRange="[6.0,)"
+    ordering="AFTER"
+    side="BOTH"

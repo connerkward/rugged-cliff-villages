@@ -13,8 +13,7 @@ class RuggedBudgetTest {
     }
 
     @Test void measuredSamplesPerStart() {
-        RuggedPlan.Terrain wf = RuggedPlanTest.terrain((x, z) -> Math.abs(x) <= 3 ? (z < 0 ? 98 : 88) : (z < 0 ? 103 : 92 + Math.max(0, 11 - Math.max(0, z)) / 2),
-                (x, z) -> Math.abs(x) <= 3 ? (z < 0 ? 100 : 90) : -999);
+        RuggedPlan.Terrain wf = RuggedPlanTest.withFalls(RuggedPlanTest.waterfallValley(), RuggedPlanTest.PLANNED);
         RuggedPlan.Terrain flat = RuggedPlanTest.terrain((x, z) -> 70, (x, z) -> -999);
         int[] ok = new int[1];
         String[] names = {"gorge", "cliff", "terrace", "waterfall", "gorge(flat, no site)", "cliff(flat, no site)"};

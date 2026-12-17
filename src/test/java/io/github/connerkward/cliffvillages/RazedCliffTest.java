@@ -24,6 +24,7 @@ class RazedCliffTest {
         share1();
         RazedTowns.registerOwner(RazedCliff.PREFIX, () -> true);
         for (int i = 0; i < 40; i++) assertTrue(RazedTowns.isRazedStart(11L, i, i, "tradewind_cliff_villages:rugged_gorge"));
+        for (int i = 0; i < 40; i++) assertTrue(RazedTowns.isRazedStart(11L, i, i, "minecraft:village_plains"), "ordinary villages still follow the share");
         assertFalse(RazedTowns.isRazedStart(11L, 1, 1, "tradewind_cliff_villages:rugged_gorge_illager_razed"), "its own razed variant is left alone");
     }
 

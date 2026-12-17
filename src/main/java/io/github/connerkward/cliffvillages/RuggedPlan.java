@@ -1,5 +1,6 @@
 package io.github.connerkward.cliffvillages;
 
+import io.github.connerkward.tradewindlib.RuinRules;
 import io.github.connerkward.tradewindlib.Site;
 
 import io.github.connerkward.tradewindlib.SupportTaper;
@@ -28,6 +29,17 @@ final class RuggedPlan {
         int wtop(int x, int z);
         /** biome path of the column ("river", "stony_peaks", ...); "" when unknown */
         default String biome(int x, int z) { return ""; }
+        /** Sea level for the sea gate (MM-D533); MIN_VALUE = unknown (fixtures): the gate and the sea-fall rule are off. */
+        default int seaLevel() { return Integer.MIN_VALUE; }
+        /** Ocean-floor top of the column as the {@link #wet} / {@link #wtop} sample sees it (nearest sample), unlike {@link #ground}, which interpolates. */
+        default int floor(int x, int z) { return ground(x, z); }
+        /**
+         * Falls of the Streams plan whose lip lies in the block box (cascade rule, tradewind-lib {@code Falls}); empty when Streams is absent or its plates
+         * are not built. A waterfall village exists only where this is non-empty: nothing is dug to fake a fall.
+         */
+        default java.util.List<io.github.connerkward.tradewindlib.streams.Falls.Fall> plannedFalls(int minX, int minZ, int maxX, int maxZ) { return java.util.List.of(); }
+        /** Water surface y of a PLANNED Streams channel at the column, MIN_VALUE where none (S4: the village keeps its pieces off the protected reach). */
+        default int channelY(int x, int z) { return Integer.MIN_VALUE; }
     }
 
     /** kind 0: set one block; 1: fill the column down from y to ground with the palette entry ("a|b|c" = hash pick); 2: timber post (footing + logs). */
@@ -82,11 +94,22 @@ final class RuggedPlan {
         return new Object[]{st > 0.45 * n, Climate.values()[best]};
     }
 
+    /** the lib palette that stands for each climate (taiga spruce, plains oak, savanna acacia, ctov_jungle jungle) */
+    static String styleOf(Climate c) {
+        return switch (c) { case COLD -> "taiga"; case TEMPERATE -> "plains"; case WARM -> "savanna"; case JUNGLE -> "ctov_jungle"; };
+    }
+
+    /** the climate's wood family from Tradewind Lib's palette table (MM-341); the old literals stay as the fallback when the lib has no such role */
+    static String woodOf(Climate c) {
+        String fallback = switch (c) { case COLD -> "spruce"; case TEMPERATE -> "oak"; case WARM -> "acacia"; case JUNGLE -> "jungle"; };
+        return io.github.connerkward.tradewindlib.Palettes.roles(styleOf(c)).getOrDefault("wood", fallback);
+    }
+
     RuggedPlan(Terrain t, long seed, int cx, int cz, int radius, boolean stoneBiome) { this(t, seed, cx, cz, radius, stoneBiome, Climate.COLD); }
 
     RuggedPlan(Terrain t, long seed, int cx, int cz, int radius, boolean stoneBiome, Climate climate) {
         this.T = t; this.rng = new Random(seed); this.cx = cx; this.cz = cz; this.R = radius;
-        String w = switch (climate) { case COLD -> "spruce"; case TEMPERATE -> "oak"; case WARM -> "acacia"; case JUNGLE -> "jungle"; };
+        String w = woodOf(climate);
         wood = w;
         LOG = w + "_log"; STRIPPED = "stripped_" + w + "_log"; PLANK = w + "_planks"; FENCE = w + "_fence"; DOOR = w + "_door";
         String[] inf = switch (climate) {
@@ -110,9 +133,10 @@ final class RuggedPlan {
     /** {@code why} receives the finder's / planner's reasons when the result is null */
     static RuggedPlan plan(Terrain T, String variant, int cx, int cz, long seed, List<String> why) {
         String base = variant.equals("gorge_illager_razed") ? "gorge" : variant;
+        if (base.startsWith("mine")) return mine(T, cx, cz, seed, variant.equals("mine_abandoned"), why);
         List<RuggedSites.Site> sites = switch (base) {
             case "gorge" -> RuggedSites.gorges(T, cx, cz, 40);
-            case "waterfall" -> RuggedSites.waterfalls(T, cx, cz, 48);
+            case "waterfall" -> RuggedSites.waterfalls(T, cx, cz, RuggedSites.FALL_WINDOW, why);
             case "cliff" -> RuggedSites.cliffs(T, cx, cz, 48);
             default -> RuggedSites.terraces(T, cx, cz, 48);
         };
@@ -129,6 +153,34 @@ final class RuggedPlan {
             };
             if (ok && p.pieces.size() >= 3) return p;
             why.add("planner refused " + s.x() + "," + s.z() + " (ok " + ok + ", " + p.pieces.size() + " pieces): " + p.notes);
+        }
+        return null;
+    }
+
+    /** the town the last {@link #mine} call built (readback marks for the test commands); null for other variants */
+    MineTown mine;
+
+    /** mining town (MineTown): each site, each side of the downhill line for the town, until one plans */
+    static RuggedPlan mine(Terrain T, int cx, int cz, long seed, boolean abandoned, List<String> why) {
+        List<RuggedSites.Site> sites = RuggedSites.mines(T, cx, cz, 48);
+        if (sites.isEmpty()) { why.add("finder: no summit with " + RuggedSites.mineMinRelief + "+ of fall in 60 blocks"); return null; }
+        for (RuggedSites.Site s : sites) {
+            int dx = s.fall().upx(), dz = s.fall().upz();
+            for (int side : new int[]{1, -1}) {
+                int px = s.x() + dx * 50, pz = s.z() + dz * 50;
+                Object[] cl = climateOf(T, px, pz, 90);
+                RuggedPlan p = new RuggedPlan(T, seed, px, pz, 100, (Boolean) cl[0], (Climate) cl[1]);
+                p.refCx = Math.floorDiv(cx, 16); p.refCz = Math.floorDiv(cz, 16);
+                MineTown m = new MineTown(p, s.x(), s.z(), dx, dz, side, abandoned);
+                if (m.build() && p.pieces.size() >= 3) {
+                    // pieces are only placed within 8 chunks of the start chunk: refuse a layout whose pond, yard or flume pokes out (round 4: 72,18 once the Streams plan was ready)
+                    int xLo = (p.refCx - 8) * 16, xHi = (p.refCx + 9) * 16 - 1, zLo = (p.refCz - 8) * 16, zHi = (p.refCz + 9) * 16 - 1;
+                    long past = p.ops.keySet().stream().filter(k -> { int x = net.minecraft.core.BlockPos.getX(k), z = net.minecraft.core.BlockPos.getZ(k); return x < xLo || x > xHi || z < zLo || z > zHi; }).count();
+                    if (past == 0) { p.mine = m; return p; }
+                    p.notes.add("mine: " + past + " ops past the reference range");
+                }
+                why.add("mine refused summit " + s.x() + "," + s.z() + " down " + dx + "," + dz + " side " + side + ": " + p.notes);
+            }
         }
         return null;
     }
@@ -167,7 +219,15 @@ final class RuggedPlan {
     final Map<Long, Integer> stream = new HashMap<>();
     boolean wet(int x, int z) { return T.wet(x, z) || stream.containsKey(xz(x, z)); }
     int wtop(int x, int z) { Integer w = stream.get(xz(x, z)); return w != null ? w : T.wtop(x, z); }
-    boolean inside(int x, int z, int m) { return Math.abs(x - cx) <= R - m && Math.abs(z - cz) <= R - m; }
+    boolean inside(int x, int z, int m) {
+        if (Math.abs(x - cx) > R - m || Math.abs(z - cz) > R - m) return false;
+        if (refCx == Integer.MIN_VALUE) return true;
+        // a structure's pieces are only placed in chunks within 8 of its start chunk (the reference range): nothing may be planned past it
+        int mm = Math.max(m, 0);
+        return x - mm >= (refCx - 8) * 16 && x + mm <= (refCx + 9) * 16 - 1 && z - mm >= (refCz - 8) * 16 && z + mm <= (refCz + 9) * 16 - 1;
+    }
+    /** start chunk of the structure this plan belongs to (mining towns: their plan centre lies away from it), MIN_VALUE = no bound */
+    int refCx = Integer.MIN_VALUE, refCz = Integer.MIN_VALUE;
     boolean inside(int x, int z) { return inside(x, z, 2); }
 
     int slope3(int x, int z) {
@@ -183,11 +243,113 @@ final class RuggedPlan {
     void block(int x, int z, int m) { for (int a = -m; a <= m; a++) for (int b = -m; b <= m; b++) blocked.add(xz(x + a, z + b)); }
     boolean isBlocked(int x, int z) { return !inside(x, z, 0) || blocked.contains(xz(x, z)); }
 
+    // ------------------------------------------------------------------ street ends (roads dock here)
+    /** the village's road gate {x, z, outX, outZ, floorY}: the street cell farthest out along the given direction; null until set */
+    int[] gate;
+    /** the last cell of a mining town's tailrace {x, y, z}: placement digs on from here to the real water (RaceDig); null = no race */
+    int[] tail;
+
+    /** the gate is the street cell that reaches farthest in (outX, outZ); roads dock at it (caravan-roads reads it through {@link TownRoads}) */
+    void setGate(int outX, int outZ) {
+        long best = Long.MIN_VALUE; int[] g = null;
+        for (var e : streets.entrySet()) {
+            int x = (int) (e.getKey() >> 32), z = (int) (long) e.getKey();
+            long proj = (long) (x - cx) * outX + (long) (z - cz) * outZ;
+            if (proj > best) { best = proj; g = new int[]{x, z, outX, outZ, e.getValue()}; }
+        }
+        gate = g;
+    }
+
+    // ------------------------------------------------------------------ S4 protected reach
+    /** Streams yields its carve to every piece box +/- this many blocks (RiverCarverFeature STRUCTURE-SHIELD), so the village keeps this far off the channel. */
+    static final int SHIELD = 3;
+    /** the protected reach extends this far above the lip and below the pool */
+    static final int REACH_Y = 12;
+    /** planned channel columns of the protected reach of the current fall (undilated) */
+    final Set<Long> channel = new HashSet<>();
+    /** the channel dilated by SHIELD + 1: nothing is built here (also in {@link #blocked}) */
+    final Set<Long> reach = new HashSet<>();
+    boolean inReach(int x, int z) { return reach.contains(xz(x, z)); }
+
+    /** reads the planned channel from lip + REACH_Y down to pool - REACH_Y within 56 blocks of the fall and forbids building within SHIELD + 1 of it */
+    void protectReach(Fall F) {
+        channel.clear(); reach.clear();
+        for (int dz = -56; dz <= 56; dz++) for (int dx = -56; dx <= 56; dx++) {
+            int x = F.x + dx, z = F.z + dz, y = T.channelY(x, z);
+            if (y != Integer.MIN_VALUE && y >= F.bottom - REACH_Y && y <= F.top + REACH_Y) channel.add(xz(x, z));
+        }
+        int m = SHIELD + 1;
+        for (long c : channel) {
+            int x = (int) (c >> 32), z = (int) c;
+            for (int a = -m; a <= m; a++) for (int b = -m; b <= m; b++) reach.add(xz(x + a, z + b));
+        }
+        blocked.addAll(reach);
+    }
+
+    /** ops grouped into the pieces that will carry them: per chunk, 4-block cells that touch (8 neighbours) are one cluster, so a piece box hugs what is built and does not span the gap between two banks */
+    static List<List<Long>> clusters(Collection<Long> opKeys) {
+        Map<Long, List<Long>> byCell = new HashMap<>();
+        for (long k : opKeys) {
+            int x = net.minecraft.core.BlockPos.getX(k), z = net.minecraft.core.BlockPos.getZ(k);
+            byCell.computeIfAbsent(xz(Math.floorDiv(x, 4), Math.floorDiv(z, 4)), q -> new ArrayList<>()).add(k);
+        }
+        Map<Long, Integer> label = new HashMap<>();
+        List<List<Long>> out = new ArrayList<>();
+        for (long c0 : byCell.keySet()) {
+            if (label.containsKey(c0)) continue;
+            List<Long> members = new ArrayList<>();
+            ArrayDeque<Long> q = new ArrayDeque<>(); q.add(c0); label.put(c0, out.size());
+            while (!q.isEmpty()) {
+                long c = q.poll();
+                members.addAll(byCell.get(c));
+                int cx0 = (int) (c >> 32), cz0 = (int) c;
+                for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
+                    long n = xz(cx0 + a, cz0 + b);
+                    if (byCell.containsKey(n) && !label.containsKey(n)) {
+                        // a cluster stays inside one chunk: its box is a piece box
+                        if (Math.floorDiv(cx0 + a, 4) != Math.floorDiv(cx0, 4) || Math.floorDiv(cz0 + b, 4) != Math.floorDiv(cz0, 4)) continue;
+                        label.put(n, out.size()); q.add(n);
+                    }
+                }
+            }
+            out.add(members);
+        }
+        return out;
+    }
+
+    /** the xz boxes {x0, z0, x1, z1} of the pieces this plan would make */
+    List<int[]> pieceBoxes() {
+        List<int[]> out = new ArrayList<>();
+        for (List<Long> cl : clusters(ops.keySet())) {
+            int x0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+            for (long k : cl) {
+                int x = net.minecraft.core.BlockPos.getX(k), z = net.minecraft.core.BlockPos.getZ(k);
+                x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+            }
+            out.add(new int[]{x0, z0, x1, z1});
+        }
+        return out;
+    }
+
+    /** S4: no piece box widened by SHIELD may contain a column of the protected channel; returns the first offending column or null */
+    int[] shieldViolation() {
+        for (int[] b : pieceBoxes())
+            for (int x = b[0] - SHIELD; x <= b[2] + SHIELD; x++) for (int z = b[1] - SHIELD; z <= b[3] + SHIELD; z++)
+                if (channel.contains(xz(x, z))) return new int[]{x, z, b[0], b[1], b[2], b[3]};
+        return null;
+    }
+
     /** masonry from the natural ground up to ytop (a column op: resolves the real ground when placed) */
     void found(int x, int z, int ytop, String[] mats) {
         if (gl(x, z) >= ytop) return;
         ops.put(key(x, ytop, z), new Op(joined(mats == null ? stone : mats), 1));
     }
+
+    /**
+     * Foundation of a prop (tent, rubble, palisade): always a column op, never skipped on the planner's ground estimate {@link #gl}. The column fills down to the
+     * real surface when the chunk is placed (nothing when the block already rests on it), so a prop never hangs over ground that is lower than estimated.
+     */
+    void propFoot(int x, int z, int ytop) { ops.put(key(x, ytop, z), new Op(joined(stone), 1)); }
 
     void post(int x, int z, int ytop, String log) {
         ops.put(key(x, ytop, z), new Op(B(log == null ? LOG : log, "axis", "y") + "#" + joined(dress), 2));
@@ -553,7 +715,7 @@ final class RuggedPlan {
         for (int i = 0; i < L; i++) {
             for (int side = -1; side <= 1; side++) {
                 int x = alongX ? x0 + i : x0 + 1 + side, z = alongX ? z0 + 1 + side : z0 + i;
-                found(x, z, y - 1, null);
+                propFoot(x, z, y - 1);
                 if (side == 0) { put(x, y + 1, z, B(color + "_wool")); if (i == 0 || i == L - 1) put(x, y, z, B(FENCE)); }
                 else put(x, y, z, B(color + "_wool"));
             }
@@ -672,7 +834,7 @@ final class RuggedPlan {
             int px = x + dx, pz = z + dz;
             if (!inside(px, pz, 8)) continue;
             boolean w = false;
-            for (int a = -5; a <= 5 && !w; a += 5) for (int bb = -5; bb <= 5; bb += 5) if (wet(px + a, pz + bb)) { w = true; break; }
+            for (int a = -5; a <= 5 && !w; a += 5) for (int bb = -5; bb <= 5; bb += 5) if (wet(px + a, pz + bb) || inReach(px + a, pz + bb)) { w = true; break; }
             if (w) continue;
             if (avoid != null && avoid.bad(px, pz)) continue;
             int sl = slope3(px, pz);
@@ -702,9 +864,12 @@ final class RuggedPlan {
 
     // ------------------------------------------------------------------ waterfall
     /** F: x, z, top (lip y), bottom (pool y), drop, upx, upz (upstream direction, 0,0 = unknown), width */
-    record Fall(int x, int z, int top, int bottom, int drop, int upx, int upz, boolean made) {
-        Fall(int x, int z, int top, int bottom, int drop, int upx, int upz) { this(x, z, top, bottom, drop, upx, upz, false); }
+    record Fall(int x, int z, int top, int bottom, int drop, int upx, int upz, double halfWidth) {
+        Fall(int x, int z, int top, int bottom, int drop, int upx, int upz) { this(x, z, top, bottom, drop, upx, upz, 0); }
     }
+
+    /** Q256 A: the centrepiece is chosen per site. A channel whose half-width is at least this (5+ columns across) is a wide gorge: the bridge is the centrepiece; narrower, the fall drives a wheel. */
+    static final double BRIDGE_HALF_WIDTH = 2.5;
 
     private int land(Fall F, int[] side, int ux, int uz) {
         int n = 0;
@@ -715,60 +880,17 @@ final class RuggedPlan {
         return n;
     }
 
-    /**
-     * A fall the village makes: a creek dug level into the head, one block deep, upstream from the lip (source blocks every cell, so it
-     * runs dry never), banks laid where the ground is lower, and a pool dug at the foot. Returns the fall with its true lip, top and bottom.
-     */
-    Fall makeStream(Fall F0) {
-        int ux = F0.upx, uz = F0.upz, dx = -ux, dz = -uz;
-        int x = F0.x, z = F0.z, h0 = gl(x, z);
-        for (int k = 1; k <= 4; k++) if (gl(F0.x + dx * k, F0.z + dz * k) >= h0 - 1) { x = F0.x + dx * k; z = F0.z + dz * k; } else break;
-        int top = gl(x, z);
-        int[] lat = {-uz, ux};
-        int len = 10;
-        for (int k = 0; k <= len; k++) {
-            int cx0 = x + ux * k, cz0 = z + uz * k;
-            clear(cx0, cz0, top + 1, Math.max(top + 3, gl(cx0, cz0) + 1));
-            put(cx0, top, cz0, B("water"));
-            if (gl(cx0, cz0) < top - 1) found(cx0, cz0, top - 1, null);
-            stream.put(xz(cx0, cz0), top);
-            for (int sd = -1; sd <= 1; sd += 2) {
-                int bx = cx0 + lat[0] * sd, bz = cz0 + lat[1] * sd;
-                if (gl(bx, bz) < top) found(bx, bz, top, null);
-                block(bx, bz);
-            }
-        }
-        int ex = x + ux * (len + 1), ez = z + uz * (len + 1);
-        if (gl(ex, ez) < top) found(ex, ez, top, null);
-        // the foot: the pool sits where the ground first reaches the bottom of the drop
-        int low = Integer.MAX_VALUE;
-        for (int k = 4; k <= 16; k++) low = Math.min(low, gl(x + dx * k, z + dz * k));
-        int pm = 12;
-        for (int k = 5; k <= 16; k++) if (gl(x + dx * k, z + dz * k) <= low + 1) { pm = k; break; }
-        int pxc = x + dx * pm, pzc = z + dz * pm, bottom = gl(pxc, pzc);
-        for (int a = -2; a <= 2; a++) for (int b = -2; b <= 2; b++) {
-            if (Math.abs(a) == 2 && Math.abs(b) == 2) continue;
-            int qx = pxc + lat[0] * a + dx * b, qz = pzc + lat[1] * a + dz * b;
-            int g = gl(qx, qz);
-            clear(qx, qz, bottom + 1, Math.max(bottom + 3, g + 1));
-            put(qx, bottom, qz, B("water")); put(qx, bottom - 1, qz, B("water"));
-            if (g < bottom - 2) found(qx, qz, bottom - 2, null);
-            stream.put(xz(qx, qz), bottom);
-        }
-        notes.add("made fall: creek " + (len + 1) + " cells at y " + top + " from the lip " + x + "," + z + ", pool " + pxc + "," + pzc + " at y " + bottom);
-        return new Fall(x, z, top, bottom, top - bottom, ux, uz, true);
-    }
-
     boolean waterfall(Fall F0) {
-        if (F0.made) F0 = makeStream(F0);
         int ux = F0.upx, uz = F0.upz;
         if (ux == 0 && uz == 0) {
             int bh = Integer.MIN_VALUE;
             for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) { int h = gl(F0.x + 3 * d[0], F0.z + 3 * d[1]); if (h > bh) { bh = h; ux = d[0]; uz = d[1]; } }
         }
         final int fux = ux, fuz = uz;
-        Fall F = new Fall(F0.x, F0.z, F0.top, F0.bottom, F0.drop, ux, uz, F0.made);
+        Fall F = new Fall(F0.x, F0.z, F0.top, F0.bottom, F0.drop, ux, uz, F0.halfWidth);
         notes.add("fall at " + F.x + "," + F.z + ": lip " + F.top + ", pool " + F.bottom + ", drop " + F.drop);
+        protectReach(F);
+        notes.add("S4: " + channel.size() + " protected channel columns, nothing built within " + (SHIELD + 1));
         List<int[]> lat = new ArrayList<>(List.of(new int[]{-uz, ux}, new int[]{uz, -ux}));
         lat.sort(Comparator.comparingInt(sd -> -land(F, sd, fux, fuz)));
         int[] side = lat.get(0);
@@ -778,13 +900,14 @@ final class RuggedPlan {
         int ax = b[0], az = b[1];
         plaza(ax, az, 4, true);
         // mill: centrepiece size first, house size if that does not fit, and the village is built even with no mill
-        boolean milled = false;
-        for (int[] sz : new int[][]{{9, 11}, {7, 9}}) {
+        boolean milled = false, bridgeFirst = F.halfWidth >= BRIDGE_HALF_WIDTH;
+        notes.add("centrepiece: " + (bridgeFirst ? "bridge (channel half-width " + F.halfWidth + ")" : "mill"));
+        for (int[] sz : bridgeFirst ? new int[0][] : new int[][]{{9, 11}, {7, 9}}) {
             millW = sz[0]; millD = sz[1];
             if (mill(F, side)) { milled = true; break; }
             if (mill(F, lat.get(1))) { notes.add("mill on the far bank"); milled = true; break; }
         }
-        if (!milled) notes.add("no mill: no dry footprint reachable within flume span limits");
+        if (!milled && !bridgeFirst) notes.add("no mill: no dry footprint reachable within flume span limits");
         int[] o = lat.get(1);
         int[] lk = shelf(F.x + o[0] * 10 + ux * 6, F.z + o[1] * 10 + uz * 6, 10, 0, F.bottom + 2, 2, (xx, zz) -> Math.hypot(xx - F.x, zz - F.z) < 6);
         if (lk != null) {
@@ -803,10 +926,17 @@ final class RuggedPlan {
         List<Lot> c = candidates(hub[0], hub[1], 8, 34, 900, false, 7, (xx, zz) -> ((xx - F.x) * side[0] + (zz - F.z) * side[1]) > 5);
         int n = placeHouses(c, 10, hub, "house");
         notes.add(n + " houses round the mill");
+        setGate(-ux, -uz);                         // the downstream end of the village is where a road joins; roads never approach the fall side
+        int[] bad = shieldViolation();
+        if (bad != null) { notes.add("S4 shield-clearance: a piece box " + Arrays.toString(Arrays.copyOfRange(bad, 2, 6)) + " +" + SHIELD + " holds channel column " + bad[0] + "," + bad[1] + ": site refused"); return false; }
         return true;
     }
 
     private static final Set<String> WHEEL = Set.of("minecraft:stripped_spruce_log", "minecraft:spruce_log", "minecraft:spruce_fence");
+    /** Create is loaded (set once from CliffVillages): the mill gets a real Create large water wheel, shaft and millstone instead of the log-and-fence wheel. */
+    static volatile boolean createWheels = false;
+    /** Ropeway is loaded (soft compat): mining towns string a cable line from the tipple to the ore bin */
+    static volatile boolean ropeway = false;
 
     /** Water wheel beside the fall at lateral offset >= 3, mill house beyond it, axle into its wall, flume from the lip (types_.mill). */
     /** Front cell of the mill door once placed; the waterfall houses gather round it. */
@@ -828,6 +958,11 @@ final class RuggedPlan {
             boolean anyWet = false;
             for (int xx = x0 - 1; xx < x0 + w + 1 && !anyWet; xx++) for (int zz = z0 - 1; zz < z0 + d + 1; zz++) if (wet(xx, zz)) { anyWet = true; break; }
             if (anyWet) continue;
+            // S4: house, wheel column and axle stay off the protected reach, and so does the trough from the first cell that is clear of it
+            boolean inR = false;
+            for (int xx = x0 - 1; xx < x0 + w + 1 && !inR; xx++) for (int zz = z0 - 1; zz < z0 + d + 1; zz++) if (inReach(xx, zz)) { inR = true; break; }
+            for (int ss = -R - 1; ss <= R + 1 && !inR; ss++) for (int l = -1; l <= 4; l++) if (inReach(wx + fx * ss + px * l, wz + fz * ss + pz * l)) { inR = true; break; }
+            if (inR) continue;
             List<Integer> hs = new ArrayList<>();
             for (int xx = x0; xx < x0 + w; xx++) for (int zz = z0; zz < z0 + d; zz++) hs.add(gl(xx, zz));
             Collections.sort(hs);
@@ -858,6 +993,11 @@ final class RuggedPlan {
         int x0 = cdat[0], z0 = cdat[1], w = cdat[2], d = cdat[3], fyl = cdat[4];
         for (int s = -R - 1; s <= R + 1; s++) for (int yy = cy - R - 1; yy <= cy + R + 1; yy++) for (int l = -1; l <= 1; l++) put(wx + fx * s + px * l, yy, wz + fz * s + pz * l, AIR);
         String axis = px != 0 ? "x" : "z";
+        // a real Create wheel needs the water to fall past the wheel's far side (ring cells at distance 2), so the lip must clear the wheel top
+        boolean real = createWheels && lip - cy >= 3;
+        if (real) {
+            ops.put(key(wx, cy, wz), new Op(B("create:large_water_wheel", "axis", axis) + "#" + B("spruce_planks"), 3));
+        } else {
         for (int s = -R; s <= R; s++) for (int yy = cy - R; yy <= cy + R; yy++) {
             double dd = Math.hypot(s, yy - cy);
             int xx = wx + fx * s, zz = wz + fz * s;
@@ -871,9 +1011,12 @@ final class RuggedPlan {
             put(wx + fx * s, yy, wz + fz * s, B("spruce_slab", "type", "top"));
         }
         for (int l = 1; l < 4; l++) put(wx + px * l, cy, wz + pz * l, B("spruce_log", "axis", axis));
+        }
         // flume: the trough starts IN the stream at lip height (a source is placed there when the chunk is made), runs across to the wheel line, then a chute steps down
         int endY = overshot ? cy + R + 1 : cy + 1, endS = overshot ? cs : cs - R - 1;
-        int a0 = F.made ? 2 : -2, l0 = 0;
+        if (real) { endY = Math.min(lip, cy + 4); endS = cs + 2; }   // the trough runs over the wheel and drops its water down the far side
+        int a0 = -2, l0 = 0;                      // the trough starts 2 blocks off the lip line; S4: at the first cell clear of the protected reach (a source block there, not a tap in the channel)
+        while (l0 < o && inReach(F.x - fx * a0 + px * l0, F.z - fz * a0 + pz * l0)) l0++;
         List<int[]> xzl = new ArrayList<>();
         for (int l = l0; l <= o; l++) xzl.add(new int[]{F.x - fx * a0 + px * l, F.z - fz * a0 + pz * l});
         int s = a0;
@@ -895,6 +1038,17 @@ final class RuggedPlan {
         }
         int[] fr = house(x0, z0, w, d, fyl, doorSide, 2, false, "mill");
         millDoor = fr;
+        if (real) {
+            // shaft through the wall into a gearbox, millstone on top of it; a walled pool takes the falling water under the wheel's far side
+            for (int l = 1; l < 3; l++) put(wx + px * l, cy, wz + pz * l, B("create:shaft", "axis", axis));   // after house(): its clearing margin would eat them
+            put(wx + px * 3, cy, wz + pz * 3, B("create:andesite_encased_shaft", "axis", axis));
+            put(wx + px * 4, cy, wz + pz * 4, B("create:gearbox", "axis", fx != 0 ? "x" : "z"));
+            put(wx + px * 4, cy + 1, wz + pz * 4, B("create:millstone"));
+            int bx = wx + fx * 2, bz = wz + fz * 2, by = cy - 2;
+            put(bx, by - 1, bz, B("spruce_planks"));
+            for (int[] ab : new int[][]{{px, pz}, {-px, -pz}, {fx, fz}, {-fx, -fz}}) put(bx + ab[0], by, bz + ab[1], B("spruce_planks"));
+            put(bx, by, bz, B("water"));
+        }
         lay(chosenPath, 1, "street");
         for (int ss = -R - 1; ss <= R + 1; ss++) for (int l = -1; l <= 2; l++) block(wx + fx * ss + px * l, wz + fz * ss + pz * l);
         notes.add((overshot ? "overshot" : "breastshot") + " wheel d" + (2 * R + 1) + " at " + wx + "," + cy + "," + wz + "; drop " + drop + "; mill floor " + fyl + "; door " + doorSide);
@@ -1283,23 +1437,107 @@ final class RuggedPlan {
         if (o.kind == 0) ops.put(k, new Op(scorch(o.state), 0));
     }
 
-    /** roofs, upper floors and doors gone, walls a ragged 1-3 block stub, timber charred; stone kept */
-    private void razePiece(Rec p, int fy, int lo, int hi) {
-        for (int x = p.x0 - 1; x <= p.x1 + 1; x++) for (int z = p.z0 - 1; z <= p.z1 + 1; z++) {
+    /** block id of a plan state string ("minecraft:oak_log[axis=y]" -> "minecraft:oak_log") */
+    private static String idOf(String state) { int i = state.indexOf('['); return i < 0 ? state : state.substring(0, i); }
+
+    /**
+     * The Tradewind Lib ruin model ({@link RuinRules}) over one house / mill / tower box: damage is per wall segment (a smooth field over the ground
+     * plan), counted from each column's own base, so posts, lower walls and masonry stay at a height that varies smoothly, roofs, upper floors and doors
+     * go, timber is charred, and a retaining wall (masonry with terrain beside it) is never cut. Nothing is removed below a kept block;
+     * {@link #supportPass} then drops what the building itself left hanging.
+     */
+    private void razePiece(Rec p) {
+        final int x0 = p.x0 - 1, z0 = p.z0 - 1, w = p.x1 - p.x0 + 3, d = p.z1 - p.z0 + 3;
+        int[] lowest = new int[w * d];
+        boolean[] sup = new boolean[w * d];
+        java.util.Arrays.fill(lowest, Integer.MIN_VALUE);
+        for (int x = x0; x < x0 + w; x++) for (int z = z0; z < z0 + d; z++) {
             if (streets.containsKey(xz(x, z))) continue;
-            int keep = fy + lo + rng.nextInt(hi - lo + 1) + (rng.nextDouble() < 0.15 ? 1 : 0);
             for (int y = p.y0 - 2; y < p.y1 + 4; y++) {
-                long k = key(x, y, z); Op o = ops.get(k);
-                if (o == null || o.state.equals(AIR) && o.kind == 0) continue;
-                if (y > keep) ops.put(k, new Op(AIR, 0)); else scorchOp(k, o);
+                Op o = ops.get(key(x, y, z));
+                if (o == null || o.kind != 0 || o.state.equals(AIR)) continue;
+                lowest[(x - x0) * d + (z - z0)] = y;
+                Op below = ops.get(key(x, y - 1, z));
+                sup[(x - x0) * d + (z - z0)] = below == null ? terrainAt(x, y - 1, z) : below.kind != 0;
+                break;
             }
         }
+        int[] base = RuinRules.columnBases(w, d, lowest, sup);
+        for (int x = x0; x < x0 + w; x++) for (int z = z0; z < z0 + d; z++) {
+            int b = base[(x - x0) * d + (z - z0)];
+            if (b == Integer.MIN_VALUE) continue;
+            boolean cut = false;   // a load-bearing block of this column is gone: nothing above it stays
+            boolean belowStruct = true;   // the cell below is load-bearing (a lintel has an open cell below it)
+            for (int y = p.y0 - 2; y < p.y1 + 4; y++) {
+                long k = key(x, y, z); Op o = ops.get(k);
+                if (o == null || o.kind != 0 || o.state.equals(AIR)) { belowStruct = o != null && o.kind != 0 || o == null && terrainAt(x, y, z); continue; }
+                RuinRules.Family f = RuinRules.family(idOf(o.state));
+                boolean hanging = !belowStruct && y > b;
+                belowStruct = RuinRules.structural(f);
+                boolean terrace = RuinRules.isStone(f) && (terrainAt(x + 1, y, z) || terrainAt(x - 1, y, z) || terrainAt(x, y, z + 1) || terrainAt(x, y, z - 1));
+                RuinRules.Act act = cut && !terrace ? RuinRules.Act.REMOVE : RuinRules.razeAct(ruinSeed, x, y, z, f, y - b, RuinRules.RUINED, RuinRules.Climate.TEMPERATE, terrace, hanging);
+                if (act == RuinRules.Act.REMOVE && RuinRules.structural(f)) cut = true;
+                // doors, lanterns, beds: gone even at the foot (the plan's own list); everything else follows the model
+                if (act == RuinRules.Act.REMOVE || scorch(o.state).equals(AIR)) ops.remove(k);
+                else scorchOp(k, o);
+            }
+        }
+    }
+
+    /** terrain (not cut by the plan, not water) carries a block placed at (x, y, z)? */
+    private boolean terrainAt(int x, int y, int z) {
+        return !ops.containsKey(key(x, y, z)) && y <= gl(x, z) && !wet(x, z);
+    }
+
+    /** seed of the ruin model's damage field (mixed with the village centre in illagerRazed): the same plan razes the same way */
+    long ruinSeed = 0x52414345L;
+
+    private static final java.util.regex.Pattern NO_CARRY = java.util.regex.Pattern.compile("carpet|banner|torch|lantern|chain|sign|campfire|vine|button|pot$|_door|trapdoor");
+
+    /** may this op's block carry another on top of it? (air, carpets, torches... do not) */
+    static boolean carries(String state) { return !state.equals(AIR) && !NO_CARRY.matcher(state).find(); }
+
+    /**
+     * Support pass over the razed plan (nothing floats), the Lib's connection rule ({@code RuinRules.prune}): every carrying block of {@code eval} (op keys)
+     * must be 26-connected (the way the floating-fragment metric counts) to terrain, a column op (foundation / post, which fill down to real ground when
+     * placed) or a carrying block outside {@code eval}. Blocks that fail are removed from the plan. Carpets, torches, banners and the like neither carry nor
+     * connect. Returns how many blocks were removed.
+     */
+    int supportPass(Set<Long> eval) {
+        if (eval.isEmpty()) return 0;
+        int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+        for (long k : eval) {
+            int x = net.minecraft.core.BlockPos.getX(k), y = net.minecraft.core.BlockPos.getY(k), z = net.minecraft.core.BlockPos.getZ(k);
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+        }
+        return RuinRules.prune(new RuinRules.Voxels() {
+            public boolean fabric(int x, int y, int z) {
+                long k = key(x, y, z); Op o = ops.get(k);
+                return o != null && o.kind == 0 && carries(o.state) && eval.contains(k);
+            }
+            public boolean anchor(int x, int y, int z) {
+                long k = key(x, y, z); Op o = ops.get(k);
+                if (o == null) return terrainAt(x, y, z);
+                return o.kind != 0 || (carries(o.state) && !eval.contains(k));
+            }
+            public void remove(int x, int y, int z) { ops.remove(key(x, y, z)); }
+        }, x0, y0, z0, x1, y1, z1);
+    }
+
+    Set<Long> boxColumns(Rec p, int margin) {
+        Set<Long> out = new HashSet<>();
+        for (long k : ops.keySet()) {
+            int x = net.minecraft.core.BlockPos.getX(k), y = net.minecraft.core.BlockPos.getY(k), z = net.minecraft.core.BlockPos.getZ(k);
+            if (x >= p.x0 - margin && x <= p.x1 + margin && z >= p.z0 - margin && z <= p.z1 + margin && y >= p.y0 - 2) out.add(k);
+        }
+        return out;
     }
 
     /** the gorge village after illagers took the crossing (gorge only). */
     boolean illagerRazed() {
         if (gInfo == null) return false;
         int ax = gInfo[0], az = gInfo[1], gx = gInfo[2], gz = gInfo[3], sA = gInfo[4], sB = gInfo[5], D = gInfo[6], fl = gInfo[7], sg = gInfo[8], sr = gInfo[9];
+        ruinSeed ^= ((long) cx * 0x9E3779B97F4A7C15L) ^ ((long) cz * 0xC2B2AE3D27D4EB4FL);
         int lo = Math.min(sA, sB), hi = Math.max(sA, sB), m = (lo + hi) / 2, w = Math.max(3, (hi - lo) / 4);
         // bridge: middle blown out back to the original terrain, scorched stubs at both ends
         for (int s = lo - 3; s <= hi + 3; s++) for (int u = -5; u <= 5; u++) {
@@ -1322,13 +1560,17 @@ final class RuggedPlan {
             int s = m - w - 2 + rng.nextInt(2 * w + 5), u = rng.nextInt(9) - 4;
             int xx = gx + ax * s - az * u, zz = gz + az * s + ax * u;
             if (wet(xx, zz)) continue;
+            propFoot(xx, zz, gl(xx, zz));
             put(xx, gl(xx, zz) + 1, zz, B(pick(new String[]{"dark_oak_planks", "cobblestone", "spruce_fence", "dark_oak_log"})));
         }
         notes.add("bridge blown: s " + (m - w) + ".." + (m + w) + " of " + lo + ".." + hi);
         for (Rec p : new ArrayList<>(pieces)) {
-            if (p.kind.equals("house") || p.kind.equals("mill")) { if (p.doorY != 0) razePiece(p, p.doorY - 1, 1, 3); }
-            else if (p.kind.equals("tower")) razePiece(p, p.y0 + 4, 2, 5);
+            if (p.kind.equals("house") || p.kind.equals("mill") || p.kind.equals("tower")) razePiece(p);
         }
+        int lost = 0;
+        for (Rec p : new ArrayList<>(pieces))
+            if (p.kind.equals("house") || p.kind.equals("mill") || p.kind.equals("tower")) lost += supportPass(boxColumns(p, 1));
+        Map<Long, Op> before = new HashMap<>(ops);   // the camp props below are checked against what stands now
         // illager camp at the main bridgehead: palisade across the shelf (the street cells are the gate), banners, tents, campfire, stores
         int s = sr + sg * 8, n = 0, hr = gInfo[10];
         for (int u = -10; u <= 10; u++) {
@@ -1337,10 +1579,11 @@ final class RuggedPlan {
             int y = gl(xx, zz) + 1;
             if (at(xx, y, zz) != null && !at(xx, y, zz).equals(AIR)) continue;
             boolean pst = u % 2 == 0;
-            for (int k = 0; k < (pst ? 4 : 2); k++) put(xx, y + k, zz, pst ? B("spruce_log", "axis", "y") : B("spruce_fence"));
+            if (pst) post(xx, zz, y + 3, "spruce_log");   // footing + logs, resolved on the real ground when placed
+            else { propFoot(xx, zz, y - 1); for (int k = 0; k < 2; k++) put(xx, y + k, zz, B("spruce_fence")); }
             n++;
         }
-        for (int u : new int[]{-5, 5}) { int xx = gx + ax * sr - az * u, zz = gz + az * sr + ax * u; banner(xx, zz, D + 2, 5, -ax * sg, -az * sg); }
+        for (int u : new int[]{-5, 5}) { int xx = gx + ax * sr - az * u, zz = gz + az * sr + ax * u; propFoot(xx, zz, D); banner(xx, zz, D + 1, 5, -ax * sg, -az * sg); }
         for (int i = 0; i < 2; i++) {
             int side = i == 0 ? -1 : 1, mnx = Integer.MAX_VALUE, mnz = Integer.MAX_VALUE;
             for (int k = 1; k <= 4; k++) for (int u : new int[]{2, 3, 4}) {
@@ -1349,10 +1592,16 @@ final class RuggedPlan {
             }
             tent(mnx, mnz, D + 1, ax != 0, i == 0 ? "gray" : "brown");
         }
-        put(gx + ax * (sr + sg * 5) + az * 3, D + 1, gz + az * (sr + sg * 5) - ax * 3, B("campfire"));
+        { int cfx = gx + ax * (sr + sg * 5) + az * 3, cfz = gz + az * (sr + sg * 5) - ax * 3; propFoot(cfx, cfz, D); put(cfx, D + 1, cfz, B("campfire")); }
         int[][] st = {{6, -3, 0}, {5, 3, 0}, {6, 3, 1}};
-        for (int[] q : st) put(gx + ax * (sr + sg * q[0]) - az * q[1], D + 1, gz + az * (sr + sg * q[0]) + ax * q[1], B(q[2] == 0 ? "barrel" : "hay_block"));
-        notes.add("camp: palisade " + n + " cells, 2 tents");
+        for (int[] q : st) { int qx = gx + ax * (sr + sg * q[0]) - az * q[1], qz = gz + az * (sr + sg * q[0]) + ax * q[1]; propFoot(qx, qz, D); put(qx, D + 1, qz, B(q[2] == 0 ? "barrel" : "hay_block")); }
+        Set<Long> props = new HashSet<>();
+        for (Map.Entry<Long, Op> e : ops.entrySet()) if (!e.getValue().equals(before.get(e.getKey()))) props.add(e.getKey());
+        lost += supportPass(props);
+        Set<Long> everything = new HashSet<>();   // and once over the whole razed plan: nothing anywhere hangs
+        for (Map.Entry<Long, Op> e : ops.entrySet()) if (e.getValue().kind == 0) everything.add(e.getKey());
+        lost += supportPass(everything);
+        notes.add("camp: palisade " + n + " cells, 2 tents; support pass dropped " + lost + " unsupported blocks");
         return true;
     }
 

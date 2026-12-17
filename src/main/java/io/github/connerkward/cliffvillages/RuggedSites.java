@@ -35,9 +35,11 @@ final class RuggedSites {
      * finder's ~900-1800 on flat terrain. A feature narrower than the stride can be missed; a feature of the stated size is not.
      */
     static boolean reliefPossible(RuggedPlan.Terrain T, String variant, int cx, int cz) {
+        if (variant.equals("waterfall")) return true;                      // the Streams plan decides, not relief
         String base = variant.equals("gorge_illager_razed") ? "gorge" : variant;
-        int r = switch (base) { case "gorge" -> 72; case "terrace" -> 96; default -> 60; };
-        int need = switch (base) { case "waterfall" -> 4; case "terrace" -> 35; default -> 9; };
+        if (base.startsWith("mine")) base = "mine";
+        int r = switch (base) { case "gorge" -> 72; case "terrace" -> 96; case "mine" -> 72; default -> 60; };
+        int need = switch (base) { case "waterfall" -> 4; case "terrace" -> 35; case "mine" -> mineMinRelief; default -> 9; };
         int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
         for (int dz = -r; dz <= r; dz += 24) for (int dx = -r; dx <= r; dx += 24) {
             int x = cx + dx, z = cz + dz, g = T.ground(x, z);
@@ -45,6 +47,15 @@ final class RuggedSites {
             if (T.wet(x, z)) { int w = T.wtop(x, z); lo = Math.min(lo, w); hi = Math.max(hi, w); }
         }
         return hi - lo >= need;
+    }
+
+    /**
+     * Relief prefilter + planner on a budgeted terrain: the site search of a start, shared with the major-spacing rival test (pure; RuggedSiteExistsTest).
+     * Null = no site, also when the budget runs out ({@code bud.over}). {@code why} collects the planner's refusals.
+     */
+    static RuggedPlan search(RuggedBudget bud, String variant, String planVariant, int cx, int cz, long seed, List<String> why) {
+        try { return reliefPossible(bud, variant, cx, cz) ? RuggedPlan.plan(bud, planVariant, cx, cz, seed, why) : null; }
+        catch (RuggedBudget.Exceeded e) { bud.over = true; return null; }
     }
 
     static final int[][] D4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -76,64 +87,55 @@ final class RuggedSites {
         return null;
     }
 
+    /** radius of the window around the structure-set cell that is searched for a planned fall (doc 4.2: 96, was 48; 128 since phase 2: the 48 high cascade at 2328,-303 lies 96.3 blocks from its cell centre, just outside 96) */
+    static final int FALL_WINDOW = 128;
+
     /**
-     * waterfall. Natural falls first (the world has them where a lake or spring spilled; the noise heightmap rarely does): adjacent water
-     * columns whose surfaces differ by >= 4, or water beside dry ground >= 4 lower. Then falls the village makes itself
-     * ({@link RuggedPlan.Fall#made}): a dry lip where level ground steps down >= 9 within 12 blocks. The planner digs a spring-fed channel
-     * up from the lip and a pool at the foot, so a fresh world has a fall wherever it has a drop.
+     * waterfall, sited only from the Streams plan (MM-D546): every planned fall (cascade rule: 8+ of drop within 24 blocks of channel, each step 2+) in the window
+     * whose lip is above sea level and that has flat dry land below it (rule G5). There is no other source: no noise-water reading (it cannot see Streams) and no
+     * fall the village makes itself. With no plan, or no fall, the result is empty and the structure set falls through to another entry.
      */
-    static List<Site> waterfalls(RuggedPlan.Terrain T, int cx, int cz, int win) {
+    static List<Site> waterfalls(RuggedPlan.Terrain T, int cx, int cz, int win) { return waterfalls(T, cx, cz, win, null); }
+
+    /** {@code why} (may be null) receives one line per planned fall that was refused, with the rule and the numbers */
+    static List<Site> waterfalls(RuggedPlan.Terrain T, int cx, int cz, int win, List<String> why) {
         List<Site> all = new ArrayList<>();
-        for (int z = cz - win; z <= cz + win; z += 2) for (int x = cx - win; x <= cx + win; x += 2) {
-            if (!T.wet(x, z)) continue;
-            int w = T.wtop(x, z);
-            for (int[] d : D4) {
-                int nx = x + d[0] * 2, nz = z + d[1] * 2;
-                int drop;
-                RuggedPlan.Fall f;
-                if (T.wet(nx, nz)) {
-                    int dd = T.wtop(nx, nz) - w;
-                    if (dd < 4) continue;
-                    drop = dd; f = new RuggedPlan.Fall(x, z, w + dd, w, dd, d[0], d[1]);      // the higher neighbour is upstream
-                } else {
-                    int dd = w - T.ground(nx, nz) - 1;
-                    if (dd < 4) continue;
-                    drop = dd; f = new RuggedPlan.Fall(nx, nz, w, T.ground(nx, nz) + 1, dd, -d[0], -d[1]);
-                }
-                all.add(new Site(f.x(), f.z(), f, 100 + drop * 2));
-            }
-        }
-        // made falls: level head, then a step of >= 9 within 12 blocks; no water anywhere near (the channel would meet it)
-        for (int z = cz - win; z <= cz + win; z += 4) for (int x = cx - win; x <= cx + win; x += 4) {
-            if (wetNear(T, x, z, 8)) continue;
-            int h0 = T.ground(x, z);
-            for (int[] d : D4) {
-                int u1 = T.ground(x - 4 * d[0], z - 4 * d[1]), u2 = T.ground(x - 8 * d[0], z - 8 * d[1]), u3 = T.ground(x - 12 * d[0], z - 12 * d[1]);
-                if (u1 < h0 - 2 || u1 > h0 + 3 || u2 < h0 - 3 || u2 > h0 + 5 || u3 < h0 - 3 || u3 > h0 + 8) continue;   // a head to run a creek along
-                int g4 = T.ground(x + 4 * d[0], z + 4 * d[1]), g8 = T.ground(x + 8 * d[0], z + 8 * d[1]), g12 = T.ground(x + 12 * d[0], z + 12 * d[1]);
-                int low = Math.min(g8, g12), drop = h0 - low;
-                if (g4 > h0 - 3 || h0 - g8 < 6 || drop < 9 || drop > 40) continue;
-                int lat = 0;                                                      // the lip needs shoulders: ground beside it at the lip's level
-                for (int s : new int[]{-1, 1}) { int lx = x - d[1] * 4 * s, lz = z + d[0] * 4 * s; if (T.ground(lx, lz) >= h0 - 3) lat++; }
-                if (lat == 0) continue;
-                // land to build on below the fall, off the slope itself
-                int flat = 0;
-                for (int a = -12; a <= 12; a += 4) for (int b = 12; b <= 36; b += 4) {
-                    int px = x + d[0] * b - d[1] * a, pz = z + d[1] * b + d[0] * a;
-                    int h = T.ground(px, pz);
-                    if (Math.abs(h - low) <= 6 && !T.wet(px, pz)) flat++;
-                }
-                if (flat < 8) continue;
-                double sc = Math.min(drop, 24) * 2 + flat * 0.5 - Math.abs(u1 - h0) - lat * -2.0;
-                all.add(new Site(x, z, new RuggedPlan.Fall(x, z, h0, low, drop, -d[0], -d[1], true), sc));
-            }
+        for (var f : T.plannedFalls(cx - win, cz - win, cx + win, cz + win)) {
+            int top = (int) Math.round(f.top()), bottom = (int) Math.round(f.bottom());
+            if (SeaGate.seaFall(top, T.seaLevel())) { if (why != null) why.add("fall " + Math.round(f.x()) + "," + Math.round(f.z()) + " drop " + (top - bottom) + ": sea gate"); continue; }
+            double dx = f.x() - f.fx(), dz = f.z() - f.fz();                           // foot -> lip: upstream
+            int upx = Math.abs(dx) >= Math.abs(dz) ? (int) Math.signum(dx) : 0, upz = upx == 0 ? (int) Math.signum(dz) : 0;
+            if (upx == 0 && upz == 0) continue;
+            int lx = (int) Math.round(f.x()), lz = (int) Math.round(f.z()), fx = (int) Math.round(f.fx()), fz = (int) Math.round(f.fz());
+            int flat = flatBelow(T, fx, fz, -upx, -upz, bottom);                       // G5: dry flat land downstream of the foot
+            if (flat < MIN_FLAT) { if (why != null) why.add("fall " + lx + "," + lz + " drop " + (top - bottom) + " pool " + bottom + ": G5 flat land below " + flat + " of " + MIN_FLAT + " cells " + flatDetail(T, fx, fz, -upx, -upz, bottom)); continue; }
+            double sc = Math.min(top - bottom, 24) * 2 + flat * 0.5 + f.halfWidth() * 2;
+            all.add(new Site(lx, lz, new RuggedPlan.Fall(lx, lz, top, bottom, top - bottom, upx, upz, f.halfWidth()), sc));
         }
         return top(all, 4, 24);
     }
 
-    private static boolean wetNear(RuggedPlan.Terrain T, int x, int z, int r) {
-        for (int a = -r; a <= r; a += 4) for (int b = -r; b <= r; b += 4) if (T.wet(x + a, z + b)) return true;
-        return false;
+    /** diagnostic only: how the 63 cells below the foot failed (wet / too high / too low) */
+    static String flatDetail(RuggedPlan.Terrain T, int fx, int fz, int dx, int dz, int bottom) {
+        int wet = 0, hi = 0, lo = 0;
+        for (int a = -12; a <= 12; a += 4) for (int b = 12; b <= 44; b += 4) {
+            int px = fx + dx * b - dz * a, pz = fz + dz * b + dx * a;
+            if (T.wet(px, pz)) { wet++; continue; }
+            int d = T.ground(px, pz) - (bottom + 2);
+            if (d > 6) hi++; else if (d < -6) lo++;
+        }
+        return "(wet " + wet + ", more than 6 above " + hi + ", more than 6 below " + lo + ")";
+    }
+
+    /** G5: grid cells (4 apart) 12..44 blocks downstream of the foot, within 12 laterally, that are dry and within 6 of the pool level: at least {@value #MIN_FLAT} of 63 (about 16 x 12 columns) */
+    static final int MIN_FLAT = 12;
+    static int flatBelow(RuggedPlan.Terrain T, int fx, int fz, int dx, int dz, int bottom) {
+        int n = 0;
+        for (int a = -12; a <= 12; a += 4) for (int b = 12; b <= 44; b += 4) {
+            int px = fx + dx * b - dz * a, pz = fz + dz * b + dx * a;
+            if (!T.wet(px, pz) && Math.abs(T.ground(px, pz) - (bottom + 2)) <= 6) n++;
+        }
+        return n;
     }
 
     /** cliff: dry columns whose ground falls >= 8 in the next 4 blocks (the sample step) and >= 12 within 8; best is the densest face with the tallest drop */
@@ -179,5 +181,39 @@ final class RuggedSites {
             all.add(new Site(x0, z0, null, relief + 30.0 * mid / n - 200.0 * steep / n));
         }
         return top(all, 3, 16);
+    }
+
+    /** minimum drop from a summit to 60 blocks downhill for a mining town (config mineMinRelief; loosened for testing, MM-D554 Q265) */
+    static volatile int mineMinRelief = 20;
+
+    /**
+     * mining town (design 2026-12-16 s5.1, loosened by MM-D554 Q265): a summit (no ground 12 blocks round it more than 1 higher) with a downhill
+     * direction that falls {@link #mineMinRelief}+ in 60 blocks, dry along the line, no single 12-block step over 14 (a slope, not a wall).
+     * The site's {@code fall} field carries the downhill direction in upx / upz and the relief in drop.
+     */
+    static List<Site> mines(RuggedPlan.Terrain T, int cx, int cz, int win) {
+        List<Site> all = new ArrayList<>();
+        int[][] D8 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (int dz = -win; dz <= win; dz += 12) for (int dx = -win; dx <= win; dx += 12) {
+            int x = cx + dx, z = cz + dz;
+            if (T.wet(x, z)) continue;
+            int g = T.ground(x, z);
+            boolean top = true;
+            for (int[] d : D8) if (T.ground(x + d[0] * 12, z + d[1] * 12) > g + 1) { top = false; break; }
+            if (!top) continue;
+            for (int[] d : D4) {
+                int relief = g - T.ground(x + d[0] * 60, z + d[1] * 60);
+                if (relief < mineMinRelief) continue;
+                boolean ok = true; int prev = g;
+                for (int k = 12; k <= 84 && ok; k += 12) {
+                    int px = x + d[0] * k, pz = z + d[1] * k, h = T.ground(px, pz);
+                    if (T.wet(px, pz) || prev - h > 14) ok = false;
+                    prev = h;
+                }
+                if (!ok) continue;
+                all.add(new Site(x, z, new RuggedPlan.Fall(x, z, g, g - relief, relief, d[0], d[1]), relief + Math.min(relief, 40) * 0.5));
+            }
+        }
+        return top(all, 4, 24);
     }
 }

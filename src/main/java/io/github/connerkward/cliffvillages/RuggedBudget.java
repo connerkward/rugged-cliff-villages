@@ -18,6 +18,8 @@ final class RuggedBudget implements RuggedPlan.Terrain {
     private final RuggedPlan.Terrain in;
     private final int cap;
     private final Set<Long> seen = new HashSet<>();
+    /** set by {@link RuggedStructure#search} when the cap was hit */
+    boolean over;
 
     RuggedBudget(RuggedPlan.Terrain in, int cap) { this.in = in; this.cap = cap; }
 
@@ -37,4 +39,8 @@ final class RuggedBudget implements RuggedPlan.Terrain {
     @Override public boolean wet(int x, int z) { near(x, z); return in.wet(x, z); }
     @Override public int wtop(int x, int z) { near(x, z); return in.wtop(x, z); }
     @Override public String biome(int x, int z) { near(x, z); return in.biome(x, z); }
+    @Override public int seaLevel() { return in.seaLevel(); }
+    @Override public int floor(int x, int z) { near(x, z); return in.floor(x, z); }
+    @Override public int channelY(int x, int z) { return in.channelY(x, z); }
+    @Override public java.util.List<io.github.connerkward.tradewindlib.streams.Falls.Fall> plannedFalls(int a, int b, int c, int d) { return in.plannedFalls(a, b, c, d); }
 }

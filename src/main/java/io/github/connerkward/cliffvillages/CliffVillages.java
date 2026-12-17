@@ -54,6 +54,22 @@ public final class CliffVillages {
     public static final ModConfigSpec.IntValue SUPPORT_FILL_DEPTH = B
             .comment("Rugged villages: deepest total drop a lot's foundation may span (built + natural); deeper lots are rejected.")
             .defineInRange("ruggedSupportFillDepth", 24, 1, 96);
+    /** Gunpowder mining towns (MineTown, MM-329). Loosened for testing (MM-D554 Q265): common, any hill with the relief; reduce with the chance / relief below. */
+    public static final ModConfigSpec.BooleanValue MINE_TOWNS = B
+            .comment("Generate mining towns on hills: works and headframe on the crest, flume and incline down the slope, ore works and town below. false = never.")
+            .define("mineTowns", false);
+    public static final ModConfigSpec.DoubleValue MINE_CHANCE = B
+            .comment("Chance a mining-town set cell tries a site (0..1); the terrain test runs after the roll. 1.0 = as often as the terrain allows (testing).")
+            .defineInRange("mineTownChance", 1.0, 0.0, 1.0);
+    public static final ModConfigSpec.IntValue MINE_RELIEF = B
+            .comment("Least drop, in blocks, from the summit to 60 blocks downhill for a mining town. Higher = rarer, steeper sites.")
+            .defineInRange("mineMinRelief", 20, 8, 80);
+    public static final ModConfigSpec.DoubleValue MINE_ABANDONED = B
+            .comment("Share of mining towns that generate played out: buildings intact, troughs dry, wheels still, carts left, mobs in the gallery.")
+            .defineInRange("mineAbandonedShare", 0.3, 0.0, 1.0);
+    public static final ModConfigSpec.BooleanValue MINE_IGNORE_SPACING = B
+            .comment("Mining towns ignore the Lib's major-structure spacing (never dropped for a nearby village or town, never drop one). On while testing (MM-D555 Q270); needs Tradewind Lib 0.7.8+.")
+            .define("mineIgnoreMajorSpacing", true);
     static final ModConfigSpec SPEC = B.build();
 
     /** Hand placement (River and Canal Villages' /canaltowns place ...) runs on a thread of this name and ignores the worldgen flags and chances. */
@@ -63,8 +79,23 @@ public final class CliffVillages {
         TYPES.register(modBus);
         PIECES.register(modBus);
         container.registerConfig(ModConfig.Type.COMMON, SPEC);
+        RuggedPlan.createWheels = net.neoforged.fml.ModList.get().isLoaded("create");   // optional: without Create the mill keeps its log-and-fence wheel
+        RuggedPlan.ropeway = net.neoforged.fml.ModList.get().isLoaded("ropeway");
         io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX, () -> RAZED.get());
+        // mining towns are never razed by the Lib overlay: their abandoned form is the played-out variant (MM-D554 Q269 B, not A)
+        io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX + "rugged_mine", () -> false);
+        exemptMinesFromSpacing();
         NeoForge.EVENT_BUS.register(RuggedCommand.class);
+    }
+
+    /** MM-D555 Q270: no proximity limit for mining towns while testing. By reflection: Lib builds before 0.7.8 have no exemption and keep spacing them. */
+    private static void exemptMinesFromSpacing() {
+        try {
+            Class.forName("io.github.connerkward.tradewindlib.MajorMatcher").getMethod("exempt", String.class, java.util.function.BooleanSupplier.class)
+                    .invoke(null, MODID + ":rugged_mine", (java.util.function.BooleanSupplier) () -> MINE_IGNORE_SPACING.get());
+        } catch (ReflectiveOperationException e) {
+            LOG.warn("[canaltowns] Tradewind Lib has no major-spacing exemption (needs 0.7.8+): mining towns stay subject to majorStructureSpacing");
+        }
     }
 
     public static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(MODID, path); }
@@ -79,6 +110,10 @@ public final class CliffVillages {
         if (forced()) return 1.0;
         try { return RUGGED_CHANCE.get(); } catch (IllegalStateException e) { return 0.7; }
     }
+    static boolean mineOn() { if (forced()) return true; try { return MINE_TOWNS.get(); } catch (IllegalStateException e) { return false; } }
+    static double mineChance() { if (forced()) return 1.0; try { return MINE_CHANCE.get(); } catch (IllegalStateException e) { return 1.0; } }
+    static int mineRelief() { try { return MINE_RELIEF.get(); } catch (IllegalStateException e) { return 20; } }
+    static double mineAbandoned() { try { return MINE_ABANDONED.get(); } catch (IllegalStateException e) { return 0.3; } }
     static int supportBuiltCap() { try { return SUPPORT_BUILT_CAP.get(); } catch (IllegalStateException e) { return 6; } }
     static int supportFillDepth() { try { return SUPPORT_FILL_DEPTH.get(); } catch (IllegalStateException e) { return 24; } }
 }
