@@ -694,7 +694,7 @@ final class MineTown {
     private static int hash(int a, int b, int c) { return Math.floorMod((a * 73856093) ^ (b * 19349663) ^ (c * 83492791), 1000); }
 
     /** magazine (MM-D589, a landmark): an octagonal or round stone store ~13 across on a rise 24+ from every house, stepped buttresses, steep slate roof,
-     *  lobby porch, a lightning-rod mast and a red flag, behind an earth traverse, on its own path. Played-out towns: it has blown up (crater, stubs, debris) */
+     *  lobby porch, a lightning-rod mast, behind an earth traverse, on its own path. Played-out towns: it has blown up (crater, stubs, debris) */
     void magazine() {
         List<RuggedPlan.Rec> homes = p.pieces.stream().filter(r -> Set.of("cottage", "store", "assay", "saloon", "boarding", "smithy").contains(r.kind())).toList();
         int[] best = null; double bestSc = -1e9;
@@ -827,10 +827,9 @@ final class MineTown {
         for (int s = -3; s <= 0; s++) for (int t = -3; t <= 3; t++)
             if (Math.floorMod(s + t, 2) == 0 && mm(oct, s, t) <= 3.4)
                 p.ops.put(RuggedPlan.key(mx + s * ox + t * px, fy, mz + s * oz + t * pz), new RuggedPlan.Op(B("barrel", "facing", "up") + "#loot=tradewind_cliff_villages:chests/mine_magazine", 3));
-        // lightning-rod mast and red flag at the apex
+        // lightning-rod mast, continuous from the apex (no flag: no static flags in generated structures, MM-D589)
         for (int y = apex + 1; y <= apex + 6; y++) p.put(mx, y, mz, B("cobblestone_wall"));
         p.put(mx, apex + 7, mz, B("lightning_rod", "facing", "up"));
-        for (int k = 1; k <= 4; k++) for (int y = apex + 4; y <= apex + 5; y++) p.put(mx + k * px, y, mz + k * pz, B("red_wool"));
         return apex + 7;
     }
     private static boolean y0(int fy) { return true; }
@@ -864,7 +863,6 @@ final class MineTown {
             int h = hash(x, 6, z) % 10;
             p.put(x, p.gl(x, z), z, B(h < 4 ? "blackstone" : h < 8 ? "coarse_dirt" : h < 9 ? "coal_block" : "soul_soil"));
         }
-        for (int y = fy; y < fy + 4; y++) p.put(mx + 2 * ox, y, mz + 2 * oz, B(p.FENCE));   // the flag pole's stump, flag gone
         return fy + 4;
     }
 
