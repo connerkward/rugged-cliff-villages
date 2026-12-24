@@ -30,6 +30,8 @@ final class MineTown {
     final String trough;               // floor / wall material of the launder
 
     int u0, yW, uC, uE, yE;
+    /** the stair and gallery down to the mineshaft under the town (MM-404); its room is null where the hill has no place for it */
+    MineDeep deep;
     int[] troughU, troughV, troughY;
     final Set<Long> troughCells = new HashSet<>();            // xz of trough cells
     final Set<Long> allowedWater = new HashSet<>();           // xyz keys where water may stand
@@ -92,6 +94,7 @@ final class MineTown {
         placeTrough();
         if (!pourAndCheck()) return false;
         machinery();
+        deep.build();
         p.setGate(dx, dz);
         if (abandoned) abandon();
         p.notes.add((abandoned ? "abandoned " : "") + "mine town: works shelf y " + yW + " at u " + u0 + ", flume " + troughU.length + " cells down to y " + yE
@@ -172,14 +175,20 @@ final class MineTown {
     }
 
     /** adit: a timbered tunnel 3 wide driven 10 into the scarp, lined where the rock is thin; the drain channel starts at the spring inside the portal */
+    /** piece kinds of the town proper */
+    static final Set<String> HOMES = Set.of("cottage", "store", "assay", "saloon", "boarding");
     static final int ADIT = 10;
+    /** how long this town's adit is: {@link #ADIT}, or shorter where only the front of the hill has the rock for the stair behind it (MM-404) */
+    int adit = ADIT;
 
     void adit() {
         String lining = "stone|andesite|cobblestone|stone";
-        for (int a = 1; a <= ADIT + 1; a++) {
+        deep = new MineDeep(this);
+        adit = deep.aditLength();
+        for (int a = 1; a <= adit + 1; a++) {
             int u = u0 - a;
             boolean set = a % 3 == 1;
-            boolean end = a == ADIT + 1;
+            boolean end = a == adit + 1;
             for (int v = -2; v <= 2; v++) {
                 if (end) { for (int y = yW; y <= yW + 4; y++) op(u, y, v, B(p.pick(p.stone)), 0); continue; }
                 op(u, yW - 1, v, B("cobblestone"), 0);
@@ -199,16 +208,16 @@ final class MineTown {
         allowedWater.add(RuggedPlan.key(X(u0 - 1, 1), yW, Z(u0 - 1, 1)));
         put(u0 - 1, yW, 1, RuggedPlan.AIR);
         // rails along the gallery to the stope, the stope chest at the face
-        for (int a = 2; a <= ADIT; a++) put(u0 - a, yW + 1, -1, B("rail", "shape", axU.equals("x") ? "east_west" : "north_south"));
-        op(u0 - ADIT, yW + 1, 0, B("chest", "facing", fDown) + "#loot=minecraft:chests/abandoned_mineshaft", 3);
-        put(u0 - ADIT, yW + 1, 1, B("barrel", "facing", "up"));
+        for (int a = 2; a <= adit; a++) put(u0 - a, yW + 1, -1, B("rail", "shape", axU.equals("x") ? "east_west" : "north_south"));
+        op(u0 - adit, yW + 1, 1, B("chest", "facing", fDown) + "#loot=minecraft:chests/abandoned_mineshaft", 3);
+        put(u0 - adit + 1, yW + 1, 1, B("barrel", "facing", "up"));
         // portal frame: heavier set at the mouth
         for (int y = yW + 1; y <= yW + 3; y++) for (int v : new int[]{-2, 2}) put(u0 - 1, y, v, B(p.LOG, "axis", "y"));
         for (int v = -2; v <= 2; v++) put(u0 - 1, yW + 4, v, B(p.LOG, "axis", axV));
         int[] pc = {X(u0 - 1, 0), yW + 1, Z(u0 - 1, 0)};
         marks.put("portal", pc);
-        p.pieces.add(new RuggedPlan.Rec("adit", Math.min(X(u0 - ADIT - 1, -2), X(u0 - 1, 2)), yW - 1, Math.min(Z(u0 - ADIT - 1, -2), Z(u0 - 1, 2)),
-                Math.max(X(u0 - ADIT - 1, -2), X(u0 - 1, 2)), yW + 4, Math.max(Z(u0 - ADIT - 1, -2), Z(u0 - 1, 2)), pc[0], pc[1], pc[2]));
+        p.pieces.add(new RuggedPlan.Rec("adit", Math.min(X(u0 - adit - 1, -2), X(u0 - 1, 2)), yW - 1, Math.min(Z(u0 - adit - 1, -2), Z(u0 - 1, 2)),
+                Math.max(X(u0 - adit - 1, -2), X(u0 - 1, 2)), yW + 4, Math.max(Z(u0 - adit - 1, -2), Z(u0 - 1, 2)), pc[0], pc[1], pc[2]));
     }
 
     /** the bottom: where the flume line has dropped 14+ and the ground is flat enough for the dressing yard; then the trough profile */
@@ -642,6 +651,9 @@ final class MineTown {
         }
         if (b == null) { p.notes.add("mine: no plaza site on the town side at the bottom"); return false; }
         int ph = p.plaza(b[0], b[1], 3, true);
+        // the town bell (MM-D624: a mining town is a village): the meeting point villagers gather at and the shift bell, hung under the well roof (no street cell loses headroom). Bounty boards and the
+        // village sweeps find a village's centre by this POI.
+        p.put(b[0], ph + 2, b[1], B("bell", "attachment", "ceiling", "facing", "north"));
         Map<Long, Integer> yardGoal = new HashMap<>();
         for (int u = u0; u <= u0 + SHELF_U; u++) for (int v = SHELF_V0; v <= -5; v++) { Integer h = p.streets.get(RuggedPlan.xz(X(u, v), Z(u, v))); if (h != null) yardGoal.put(RuggedPlan.xz(X(u, v), Z(u, v)), h); }
         // the main street climbs from the plaza to the works yard
@@ -681,12 +693,11 @@ final class MineTown {
         house(ua, ub, va, vb, yE, fMinusV, 1, "powder");
     }
 
-    /** the powder magazine's earth traverse cells (xz) and centre, for the tests (a bank must lie between it and every house) */
-    final Set<Long> magMound = new HashSet<>();
+    /** the powder magazine's centre, for the tests (no earth traverse: MM-403, Conner 2026-12-18) */
     int[] magC;
-    /** look of the magazine (MM-D589): "A" octagonal, pyramidal roof, corner buttresses, horseshoe traverse; "B" round, conical roof, side buttresses,
-     *  ring traverse; "AB" alternates by start (side-by-side renders). Both: rubble stone, steep deepslate roof, lobby porch, round vent over the door */
-    static String magStyle = System.getProperty("cliffvillages.magazineStyle", "A");
+    /** look of the magazine (MM-D589): "A" octagonal, pyramidal roof, corner buttresses; "B" round, conical roof, side buttresses,
+     *  "AB" alternates by start (side-by-side renders). Both: rubble stone, steep deepslate roof, lobby porch, round vent over the door */
+    static String magStyle = System.getProperty("cliffvillages.magazineStyle", "B");
 
     private static final int MR = 5;                       // magazine radius (cells), wall height 6, steep roof, lobby on the door side
     private double mm(boolean oct, int s, int t) { return oct ? Math.max(Math.max(Math.abs(s), Math.abs(t)), (Math.abs(s) + Math.abs(t)) / 1.6) : Math.hypot(s, t) / 1.12; }
@@ -694,31 +705,47 @@ final class MineTown {
     private static int hash(int a, int b, int c) { return Math.floorMod((a * 73856093) ^ (b * 19349663) ^ (c * 83492791), 1000); }
 
     /** magazine (MM-D589, a landmark): an octagonal or round stone store ~13 across on a rise 24+ from every house, stepped buttresses, steep slate roof,
-     *  lobby porch, a lightning-rod mast, behind an earth traverse, on its own path. Played-out towns: it has blown up (crater, stubs, debris) */
+     *  lobby porch, a lightning-rod mast, on its own path (no earth walls, MM-403). Played-out towns: it has blown up (crater, stubs, debris) */
     void magazine() {
         List<RuggedPlan.Rec> homes = p.pieces.stream().filter(r -> Set.of("cottage", "store", "assay", "saloon", "boarding", "smithy").contains(r.kind())).toList();
+        // MM-D594: the powder is processed at the bottom, so the magazine stands on the bottom shelf near the powder works / dressing yard (the works buildings are not
+        // houses: the 24-from-houses rule is kept for cottages, stores, assay, saloon, boarding and smithy, the works may stand close); else anywhere as before
+        RuggedPlan.Rec proc = p.pieces.stream().filter(r -> r.kind().equals("powder")).findFirst().orElse(p.pieces.stream().filter(r -> r.kind().equals("dressing")).findFirst().orElse(null));
         int[] best = null; double bestSc = -1e9;
-        for (int u = u0 + 4; u <= uE + 12; u += 3) for (int v = -44; v <= 34; v += 3) {
-            if (!insideF(u, v, 12)) continue;
-            boolean free = true;
-            for (int a = -10; a <= 10 && free; a++) for (int c = -10; c <= 10; c++) if (blockedF(u + a, v + c) || p.streets.containsKey(RuggedPlan.xz(X(u + a, v + c), Z(u + a, v + c))) || p.wet(X(u + a, v + c), Z(u + a, v + c))) { free = false; break; }
-            if (!free || p.slope3(X(u, v), Z(u, v)) > 4) continue;
-            double dmin = 1e9;
-            int x = X(u, v), z = Z(u, v);
-            for (RuggedPlan.Rec r : homes) dmin = Math.min(dmin, Math.hypot(Math.max(0, Math.max(r.x0() - 9 - x, x - 9 - r.x1())), Math.max(0, Math.max(r.z0() - 9 - z, z - 9 - r.z1()))));
-            if (dmin < 25) continue;
-            double ring = 0; int rn = 0;
-            for (int k = 0; k < 16; k++) { double an = k * Math.PI / 8; ring += p.gl(x + (int) Math.round(18 * Math.cos(an)), z + (int) Math.round(18 * Math.sin(an))); rn++; }
-            double rise = Math.max(-3, Math.min(10, p.gl(x, z) - ring / rn));    // a rise reads from afar and sits in the town's silhouette with the headframe
-            double sc = -Math.abs(dmin - 30) - p.slope3(x, z) + 0.8 * rise;
-            if (sc > bestSc) { bestSc = sc; best = new int[]{u, v}; }
+        boolean bottom = false;
+        for (int pass = 0; pass < 2 && best == null; pass++) {
+            bottom = pass == 0 && proc != null;
+            if (pass == 0 && proc == null) continue;
+            for (int u = bottom ? uE : u0 + 4; u <= uE + (bottom ? 34 : 12); u += 3) for (int v = -44; v <= 34; v += 3) {
+                if (!insideF(u, v, 12)) continue;
+                boolean free = true;
+                for (int a = -10; a <= 10 && free; a++) for (int c = -10; c <= 10; c++) if (blockedF(u + a, v + c) || p.streets.containsKey(RuggedPlan.xz(X(u + a, v + c), Z(u + a, v + c))) || p.wet(X(u + a, v + c), Z(u + a, v + c))) { free = false; break; }
+                if (!free || p.slope3(X(u, v), Z(u, v)) > 4) continue;
+                double dmin = 1e9;
+                int x = X(u, v), z = Z(u, v);
+                for (RuggedPlan.Rec r : homes) dmin = Math.min(dmin, Math.hypot(Math.max(0, Math.max(r.x0() - 9 - x, x - 9 - r.x1())), Math.max(0, Math.max(r.z0() - 9 - z, z - 9 - r.z1()))));
+                if (dmin < 25) continue;
+                double sc;
+                if (bottom) {
+                    double dp = Math.hypot((proc.x0() + proc.x1()) / 2.0 - x, (proc.z0() + proc.z1()) / 2.0 - z);
+                    if (dp < 16) continue;
+                    sc = -Math.abs(dp - 22) - p.slope3(x, z);          // near the powder works, close enough to take the neighbours with it
+                } else {
+                    double ring = 0; int rn = 0;
+                    for (int k = 0; k < 16; k++) { double an = k * Math.PI / 8; ring += p.gl(x + (int) Math.round(18 * Math.cos(an)), z + (int) Math.round(18 * Math.sin(an))); rn++; }
+                    double rise = Math.max(-3, Math.min(10, p.gl(x, z) - ring / rn));
+                    sc = -Math.abs(dmin - 30) - p.slope3(x, z) + 0.8 * rise;
+                }
+                if (sc > bestSc) { bestSc = sc; best = new int[]{u, v}; }
+            }
         }
         if (best == null) { p.notes.add("no magazine site 24+ from every house"); return; }
         int mu = best[0], mv = best[1], fy = gl(mu, mv);
         int mx = X(mu, mv), mz = Z(mu, mv);
-        // the door faces the cardinal direction farthest in angle from every house, so the traverse stands on the town's side
+        // the door faces the cardinal direction farthest in angle from every house, so it faces away from the town
         int ox = 1, oz = 0; double bestAng = -1;
-        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+        if (bottom) { ox = dx; oz = dz; bestAng = 9; }                       // MM-D594: the door faces down the hill
+        else for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
             double mn = Math.PI;
             for (RuggedPlan.Rec r : homes) {
                 double ex = (r.x0() + r.x1()) / 2.0 - mx, ez = (r.z0() + r.z1()) / 2.0 - mz;
@@ -733,19 +760,6 @@ final class MineTown {
         java.util.function.IntBinaryOperator wx = (s, t) -> mx + s * fox + t * px, wz = (s, t) -> mz + s * foz + t * pz;
         String fOut = RuggedPlan.facing(ox, oz);
         int wallTop = fy + 5;
-        // ---- the earth traverse (decided first: the blast leaves it standing): 2 thick, ring A horseshoe open to the front / B closed but a 3-wide gap
-        for (int s = -12; s <= 12; s++) for (int t = -12; t <= 12; t++) {
-            double m = mm(oct, s, t);
-            if (m < 8.6 || m > 10.6) continue;
-            if (s > 0 && (oct ? s > 2 : Math.abs(t) <= 1)) continue;
-            int x = wx.applyAsInt(s, t), z = wz.applyAsInt(s, t);
-            if (p.isBlocked(x, z) || p.streets.containsKey(RuggedPlan.xz(x, z)) || p.wet(x, z)) continue;
-            int top = Math.max(p.gl(x, z) + 2, fy + 3);
-            p.ops.put(RuggedPlan.key(x, top, z), new RuggedPlan.Op(p.joined(new String[]{"coarse_dirt", "dirt", "coarse_dirt"}), 1));
-            p.put(x, top + 1, z, B(abandoned ? "coarse_dirt" : "grass_block"));
-            p.clear(x, z, top + 2, top + 7);
-            magMound.add(RuggedPlan.xz(x, z));
-        }
         int ridge;
         if (abandoned) ridge = blownMagazine(mx, mz, fy, ox, oz, px, pz, oct, rubble);
         else ridge = buildMagazine(mx, mz, fy, ox, oz, px, pz, oct, rubble, wallTop);
@@ -851,7 +865,7 @@ final class MineTown {
         for (int k = 0; k < 60; k++) {                                                   // stone thrown outward
             double an = r.nextDouble() * Math.PI * 2, rad = 6 + r.nextDouble() * 18;
             int x = mx + (int) Math.round(rad * Math.cos(an)), z = mz + (int) Math.round(rad * Math.sin(an));
-            if (p.isBlocked(x, z) || p.streets.containsKey(RuggedPlan.xz(x, z)) || p.wet(x, z) || magMound.contains(RuggedPlan.xz(x, z))) continue;
+            if (p.isBlocked(x, z) || p.streets.containsKey(RuggedPlan.xz(x, z)) || p.wet(x, z)) continue;
             String[] deb = {"cobblestone", "stone_bricks", "cracked_stone_bricks", "blackstone", "coal_block", "mossy_cobblestone"};
             p.put(x, p.gl(x, z) + 1, z, B(deb[r.nextInt(deb.length)]));
         }
@@ -859,7 +873,7 @@ final class MineTown {
             double dist = Math.hypot(a, c);
             int x = mx + a, z = mz + c;
             if (dist <= 6 || dist > 16 || hash(x, 5, z) / 1000.0 > 0.8 * (1 - dist / 16)) continue;
-            if (p.isBlocked(x, z) || p.streets.containsKey(RuggedPlan.xz(x, z)) || p.wet(x, z) || magMound.contains(RuggedPlan.xz(x, z))) continue;
+            if (p.isBlocked(x, z) || p.streets.containsKey(RuggedPlan.xz(x, z)) || p.wet(x, z)) continue;
             int h = hash(x, 6, z) % 10;
             p.put(x, p.gl(x, z), z, B(h < 4 ? "blackstone" : h < 8 ? "coarse_dirt" : h < 9 ? "coal_block" : "soul_soil"));
         }
@@ -871,7 +885,10 @@ final class MineTown {
     int blast(List<RuggedPlan.Rec> houses) {
         if (magC == null) return 0;
         int cut = 0;
+        List<RuggedPlan.Rec> byDist = new ArrayList<>(houses);
+        byDist.sort(Comparator.comparingDouble(h -> Math.hypot((h.x0() + h.x1()) / 2.0 - magC[0], (h.z0() + h.z1()) / 2.0 - magC[1])));
         for (RuggedPlan.Rec h : houses) {
+            boolean wrecked = byDist.indexOf(h) < 2 && Math.hypot((h.x0() + h.x1()) / 2.0 - magC[0], (h.z0() + h.z1()) / 2.0 - magC[1]) < 40;
             double hx = (h.x0() + h.x1()) / 2.0, hz = (h.z0() + h.z1()) / 2.0;
             double d = Math.hypot(hx - magC[0], hz - magC[1]);
             if (d > 46 || h.doorY() == 0) continue;
@@ -883,11 +900,12 @@ final class MineTown {
                 if (o == null || o.kind() != 0 || o.state().equals(RuggedPlan.AIR)) continue;
                 double f = Math.max(0, Math.min(1, 0.5 + 0.5 * ((x - hx) * ux + (z - hz) * uz) / half));
                 double pr = inten * (0.1 + 0.95 * f) * (y >= h.doorY() + 3 ? 1.25 : 1.0);
+                if (wrecked) pr = Math.min(1, 0.25 + 1.0 * f) * (y >= h.doorY() + 3 ? 1.0 : 0.9);     // the two nearest buildings are half gone, blast side to the floor
                 if (hash(x, y, z) / 1000.0 < pr) { p.ops.put(k, new RuggedPlan.Op(RuggedPlan.AIR, 0)); cut++; }
             }
             // timbers and stone flung about on the blast side
             Random r = new Random(h.x0() * 131L + h.z0());
-            for (int n = 0; n < (inten > 0.5 ? 6 : 3); n++) {
+            for (int n = 0; n < (wrecked ? 14 : inten > 0.5 ? 6 : 3); n++) {
                 int x = (int) Math.round(hx + ux * (half + 1 + r.nextInt(5)) + (r.nextInt(7) - 3)), z = (int) Math.round(hz + uz * (half + 1 + r.nextInt(5)) + (r.nextInt(7) - 3));
                 if (p.streets.containsKey(RuggedPlan.xz(x, z)) || p.wet(x, z) || p.at(x, p.gl(x, z) + 1, z) != null) continue;
                 p.put(x, p.gl(x, z) + 1, z, n % 2 == 0 ? B(p.STRIPPED, "axis", r.nextBoolean() ? "x" : "z") : B(n % 3 == 0 ? "blackstone" : "cobblestone"));
@@ -1176,8 +1194,8 @@ final class MineTown {
             }
         }
         // webs under the adit roof, a spawner at the stope: mobs in the gallery
-        for (int a = 2; a <= ADIT; a += 2) for (int v : new int[]{-1, 1}) if (r.nextDouble() < 0.6) { put(u0 - a, yW + 3, v, B("cobweb")); webs++; }
-        op(u0 - ADIT + 2, yW + 1, 0, B("spawner") + "#spawner=minecraft:zombie", 3);
+        for (int a = 2; a <= adit; a += 2) for (int v : new int[]{-1, 1}) if (r.nextDouble() < 0.6) { put(u0 - a, yW + 3, v, B("cobweb")); webs++; }
+        op(u0 - adit + 2, yW + 1, 0, B("spawner") + "#spawner=minecraft:zombie", 3);
         // the yards gone to weeds: dead bushes on coarse dirt, mossy cobble
         int bushes = 0;
         for (int[] yd : new int[][]{{u0, u0 + SHELF_U, SHELF_V0, SHELF_V1, yW}, {uE - 10, uE + 9, -5, 18, yE}}) {

@@ -107,8 +107,8 @@ class MineTownTest {
         }
     }
 
-    /** MM-D589: whichever look, an earth traverse lies on the line from the magazine to every house, and the magazine is a big landmark */
-    @Test void magazineTraverseLiesBetweenItAndEveryHouse() {
+    /** MM-D589 / MM-403: whichever look, the magazine is a big landmark; no earth wall stands around it (Conner 2026-12-18) and it is not left floating or holed */
+    @Test void magazineHasNoEarthWallAndIsSolid() {
         String keep = MineTown.magStyle;
         try {
             for (String st : new String[]{"A", "B"}) for (String variant : new String[]{"mine", "mine_abandoned"}) {
@@ -116,15 +116,20 @@ class MineTownTest {
                 RuggedPlan p = town(variant, true);
                 MineTown m = p.mine;
                 assertNotNull(m.magC, st + variant + " " + p.notes);
-                assertFalse(m.magMound.isEmpty());
-                for (RuggedPlan.Rec r : p.pieces) {
-                    if (!Set.of("cottage", "store", "assay", "saloon", "boarding", "smithy").contains(r.kind())) continue;
-                    double hx = (r.x0() + r.x1()) / 2.0, hz = (r.z0() + r.z1()) / 2.0, d = Math.hypot(hx - m.magC[0], hz - m.magC[1]);
-                    boolean hit = false;
-                    for (double k = 0; k <= d && !hit; k += 0.5) hit = m.magMound.contains(RuggedPlan.xz((int) Math.round(m.magC[0] + (hx - m.magC[0]) * k / d), (int) Math.round(m.magC[1] + (hz - m.magC[1]) * k / d)));
-                    assertTrue(hit, st + " " + variant + ": no earth between the magazine and " + r);
+                int dirtWall = 0;
+                for (var e : p.ops.entrySet()) {
+                    int x = net.minecraft.core.BlockPos.getX(e.getKey()), y = net.minecraft.core.BlockPos.getY(e.getKey()), z = net.minecraft.core.BlockPos.getZ(e.getKey());
+                    double d = Math.hypot(x - m.magC[0], z - m.magC[1]);
+                    if (d < 7.5 || d > 12.5 || y < p.gl(x, z) + 2) continue;
+                    String s = e.getValue().state();
+                    if (s.contains("dirt") || s.contains("grass_block")) dirtWall++;
                 }
+                assertEquals(0, dirtWall, st + " " + variant + ": earth blocks 2+ above the ground around the magazine");
                 RuggedPlan.Rec mag = p.pieces.stream().filter(r -> r.kind().equals("magazine")).findFirst().get();
+                // not floating: the centre column is filled from the floor down at least one block
+                boolean under = false;
+                for (int y = mag.y0(); y >= mag.y0() - 4; y--) { var o = p.ops.get(RuggedPlan.key(m.magC[0], y, m.magC[1])); if (o != null && !o.state().equals(RuggedPlan.AIR)) under = true; }
+                assertTrue(under, st + " " + variant + ": nothing under the magazine centre");
                 if (variant.equals("mine")) assertTrue(mag.x1() - mag.x0() >= 16 && mag.y1() - mag.y0() >= 18, "a landmark: " + mag);
                 if (!variant.equals("mine")) assertTrue(p.notes.stream().anyMatch(n -> n.startsWith("blown magazine")), "blown: " + p.notes);
             }
@@ -310,5 +315,107 @@ class MineTownTest {
             if (o != null && o.kind() == 0 && (o.state().contains("planks") || o.state().contains("log") || o.state().contains("cobble") || o.state().contains("brick") || o.state().contains("stairs"))) n++;
         }
         return n;
+    }
+
+    /** MM-D617: the abandoned variant is flagged on its pieces (ports and mills read it), the working town is not */
+    @Test void abandonedVariantIsFlagged() {
+        assertTrue(town("mine_abandoned", false).abandonedTown());
+        assertFalse(town("mine", false).abandonedTown());
+    }
+
+    /** MM-D624: a mining town is a village, so it has a bell (the meeting point) standing on its plaza */
+    @Test void townHasABell() {
+        RuggedPlan p = town("mine", false);
+        assertEquals(1, p.ops.values().stream().filter(o -> o.state().startsWith("minecraft:bell")).count(), p.notes.toString());
+    }
+
+    // ---- MM-404: the way down ----
+
+    private static boolean air(RuggedPlan p, long k) {
+        var o = p.ops.get(k);
+        if (o == null || o.kind() != 0) return o != null && o.kind() == 3 && !o.state().startsWith("minecraft:chest");
+        String s = o.state();
+        return s.equals(RuggedPlan.AIR) || s.startsWith("minecraft:rail") || s.startsWith("minecraft:lantern") || s.startsWith("minecraft:cobweb") || s.startsWith("minecraft:ladder") || s.contains("cobblestone_stairs");
+    }
+
+    /** cells a player can stand in, walked from {@code from}: two high, one up or down at a time */
+    private static Set<Long> walk(RuggedPlan p, int[] from) {
+        Set<Long> seen = new HashSet<>();
+        ArrayDeque<int[]> q = new ArrayDeque<>(List.of(from));
+        seen.add(RuggedPlan.key(from[0], from[1], from[2]));
+        while (!q.isEmpty()) {
+            int[] c = q.poll();
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) for (int dy = 1; dy >= -1; dy--) {
+                int x = c[0] + d[0], y = c[1] + dy, z = c[2] + d[1];
+                if (!air(p, RuggedPlan.key(x, y, z)) || !air(p, RuggedPlan.key(x, y + 1, z)) || air(p, RuggedPlan.key(x, y - 1, z)) && !p.ops.get(RuggedPlan.key(x, y - 1, z)).state().contains("stairs")) continue;
+                if (p.ops.get(RuggedPlan.key(x, y - 1, z)) == null) continue;
+                if (seen.add(RuggedPlan.key(x, y, z))) q.add(new int[]{x, y, z});
+            }
+        }
+        return seen;
+    }
+
+    @Test void theAditAndTheShaftBothLeadToTheWorkings() {
+        for (String variant : new String[]{"mine", "mine_abandoned"}) {
+            RuggedPlan p = town(variant, true);
+            MineTown m = p.mine;
+            assertNotNull(m.deep.room, p.notes.toString());
+            int[] w = m.marks.get("workings");
+            Set<Long> reached = walk(p, m.marks.get("portal"));
+            assertTrue(reached.contains(RuggedPlan.key(w[0], w[1], w[2])), variant + ": no way from the portal to the workings; " + reached.size() + " cells; " + p.notes);
+            assertTrue(m.deep.byShaft, p.notes.toString());
+            int ys = m.stations.get(m.stations.size() - 1);
+            assertTrue(reached.contains(RuggedPlan.key(m.X(m.uC - 4, 11), ys, m.Z(m.uC - 4, 11))), variant + ": no way on to the deepest station");
+            for (long k : reached) {
+                int x = net.minecraft.core.BlockPos.getX(k), y = net.minecraft.core.BlockPos.getY(k), z = net.minecraft.core.BlockPos.getZ(k);
+                if (m.uOf(x, z) < m.u0 - m.adit) assertTrue(p.gl(x, z) >= y + 4, "the way comes out of the hill at " + x + "," + y + "," + z);
+            }
+        }
+    }
+
+    @Test void theWorkingsKeepToTheirGround() {
+        RuggedPlan p = town("mine", true);
+        var start = new net.minecraft.world.level.ChunkPos(p.refCx, p.refCz);
+        int most = 0;
+        for (int seed = 0; seed < 40; seed++) {
+            var pieces = MineWorkings.lay(p, HILL, start, net.minecraft.util.RandomSource.create(seed));
+            most = Math.max(most, pieces.size());
+            int[] r = p.mine.deep.room;
+            var first = pieces.get(0).getBoundingBox();
+            assertEquals(r[0], first.minX()); assertEquals(r[1], first.minY()); assertEquals(r[2], first.minZ());
+            for (var s : pieces.subList(1, pieces.size())) {
+                var b = s.getBoundingBox();
+                assertTrue(b.minY() >= MineWorkings.LOWEST && Math.abs((b.minX() >> 4) - start.x) <= 8 && Math.abs((b.maxZ() >> 4) - start.z) <= 8, b.toString());
+                for (int x = b.minX(); x <= b.maxX(); x++) for (int z = b.minZ(); z <= b.maxZ(); z++) assertTrue(HILL.ground(x, z) > b.maxY() + 2, "a gallery comes out of the hill: " + b);
+                for (var rec : p.pieces) if (rec.kind().equals("shaft") || rec.kind().equals("mine_stair"))
+                    assertFalse(b.intersects(new net.minecraft.world.level.levelgen.structure.BoundingBox(rec.x0(), rec.y0(), rec.z0(), rec.x1(), rec.y1(), rec.z1())), rec.kind() + " cut by " + b);
+            }
+        }
+        assertTrue(most > 20, "the biggest of 40 mineshafts has " + most + " pieces");
+    }
+
+    /** a narrow crest: the hill falls away 10 blocks behind the works, so the adit is cut short and the stair goes down inside the rock there is */
+    @Test void aNarrowHillStillHasAWayDown() {
+        RuggedPlan.Terrain ridge = RuggedPlanTest.terrain((x, z) -> x < 0 ? Math.max(80, 140 + x * 2) : Math.max(80, 140 - (int) Math.floor(x * 0.6)), (x, z) -> -999);
+        List<String> why = new ArrayList<>();
+        RuggedPlan p = RuggedPlan.plan(ridge, "mine", 30, 0, 291, why);
+        assertNotNull(p, String.valueOf(why));
+        assertNotNull(p.mine.deep.room, p.notes.toString());
+        int[] w = p.mine.marks.get("workings");
+        assertTrue(walk(p, p.mine.marks.get("portal")).contains(RuggedPlan.key(w[0], w[1], w[2])), p.mine.adit + " " + p.notes);
+    }
+
+    /** an aquifer or a lava pool beside the way must not run in: every open cell and every step has a planned block (or the way itself) on all six sides */
+    @Test void theWayDownIsSealed() {
+        RuggedPlan p = town("mine", true);
+        MineTown m = p.mine;
+        int[] r = m.deep.room;
+        for (long k : walk(p, m.marks.get("portal"))) for (int h = -1; h <= 1; h++) {
+            int x = net.minecraft.core.BlockPos.getX(k), y = net.minecraft.core.BlockPos.getY(k) + h, z = net.minecraft.core.BlockPos.getZ(k);
+            if (m.uOf(x, z) >= m.u0 - m.adit || h < 0 && !p.ops.get(RuggedPlan.key(x, y, z)).state().contains("stairs")) continue;
+            if (x >= r[0] - 1 && x <= r[0] + MineDeep.ROOM && z >= r[2] - 1 && z <= r[2] + MineDeep.ROOM) continue;      // the chamber is the mineshaft's
+            for (int[] d : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}})
+                assertNotNull(p.ops.get(RuggedPlan.key(x + d[0], y + d[1], z + d[2])), "open side at " + x + "," + y + "," + z + " towards " + Arrays.toString(d));
+        }
     }
 }

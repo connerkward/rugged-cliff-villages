@@ -29,6 +29,8 @@ final class RuggedPlan {
         int wtop(int x, int z);
         /** biome path of the column ("river", "stony_peaks", ...); "" when unknown */
         default String biome(int x, int z) { return ""; }
+        /** MM-D587: the darkness score of a biome path as {@link io.github.connerkward.tradewindlib.VillageBiomes#score} (lower = darker); NaN = unknown (fixtures) */
+        default double darkness(String biomePath) { return Double.NaN; }
         /** Sea level for the sea gate (MM-D533); MIN_VALUE = unknown (fixtures): the gate and the sea-fall rule are off. */
         default int seaLevel() { return Integer.MIN_VALUE; }
         /** Ocean-floor top of the column as the {@link #wet} / {@link #wtop} sample sees it (nearest sample), unlike {@link #ground}, which interpolates. */
@@ -78,19 +80,30 @@ final class RuggedPlan {
 
     /** biomes sampled every 6 blocks over the village area (the prototype's stone_biome counted surface blocks the same way): {stone share, climate} */
     static Object[] climateOf(Terrain T, int cx, int cz, int R) {
+        return climateOf(T, cx, cz, R, io.github.connerkward.tradewindlib.VillageBiomeConfig.enabled());
+    }
+
+    /** darkerRule: MM-D587 two-biome rule on (config tradewind_lib-village-biome, off by default since MM-D609). */
+    static Object[] climateOf(Terrain T, int cx, int cz, int R, boolean darkerRule) {
         int n = 0, st = 0; int[] c = new int[4];
+        java.util.Map<String, Integer> counts = new java.util.HashMap<>();
         for (int z = cz - R; z <= cz + R; z += 6) for (int x = cx - R; x <= cx + R; x += 6) {
             String b = T.biome(x, z);
             if (b.isEmpty()) continue;
             n++;
+            counts.merge(b, 1, Integer::sum);
             if (STONE_B.matcher(b).find()) st++;
-            if (WARM_B.matcher(b).find()) c[Climate.WARM.ordinal()]++;
-            else if (JUNGLE_B.matcher(b).find()) c[Climate.JUNGLE.ordinal()]++;
-            else if (COLD_B.matcher(b).find()) c[Climate.COLD.ordinal()]++;
-            else c[Climate.TEMPERATE.ordinal()]++;
+            c[climateClass(b).ordinal()]++;
         }
         if (n == 0) return new Object[]{false, Climate.COLD};
         int best = 0; for (int i = 1; i < 4; i++) if (c[i] > c[best]) best = i;
+        // MM-D587 (Q293 A): a town that spans two biomes is built in the darker one, not the commoner one
+        String start = T.biome(cx, cz);
+        if (!start.isEmpty() && counts.size() > 1 && !Double.isNaN(T.darkness(start))) {
+            String d = io.github.connerkward.tradewindlib.VillageBiomes.choose(counts, start, T::darkness, id -> true,
+                    io.github.connerkward.tradewindlib.VillageBiomeConfig.params());
+            if (!d.equals(start) && darkerRule) best = climateClass(d).ordinal();
+        }
         return new Object[]{st > 0.45 * n, Climate.values()[best]};
     }
 
@@ -103,6 +116,31 @@ final class RuggedPlan {
     static String woodOf(Climate c) {
         String fallback = switch (c) { case COLD -> "spruce"; case TEMPERATE -> "oak"; case WARM -> "acacia"; case JUNGLE -> "jungle"; };
         return io.github.connerkward.tradewindlib.Palettes.roles(styleOf(c)).getOrDefault("wood", fallback);
+    }
+
+    private static String role(Climate c, String role, String fallback) {
+        return io.github.connerkward.tradewindlib.Palettes.roles(styleOf(c)).getOrDefault(role, fallback);
+    }
+
+    /** wall stones by Tradewind Lib's palette (MM-341): plain stone twice, aged, dressed brick (the lib has no such role), and the style's second stone */
+    static String[] stoneOf(Climate c) {
+        String s = role(c, "stone", "cobblestone");
+        String alt = role(c, "stone_alt", "andesite");
+        if (alt.contains("terracotta")) alt = "andesite"; // savanna's second "stone": loose yellow cubes in a rubble foundation
+        return new String[]{s, s, role(c, "stone_aged", "mossy_cobblestone"), "stone_bricks", alt};
+    }
+
+    /** steps to match {@link #stoneOf} */
+    static String[] stepOf(Climate c) {
+        String s = role(c, "stone_stairs", "cobblestone_stairs");
+        return new String[]{s, s, role(c, "stone_aged", "mossy_cobblestone") + "_stairs", "stone_brick_stairs"};
+    }
+
+    private static Climate climateClass(String b) {
+        if (WARM_B.matcher(b).find()) return Climate.WARM;
+        if (JUNGLE_B.matcher(b).find()) return Climate.JUNGLE;
+        if (COLD_B.matcher(b).find()) return Climate.COLD;
+        return Climate.TEMPERATE;
     }
 
     RuggedPlan(Terrain t, long seed, int cx, int cz, int radius, boolean stoneBiome) { this(t, seed, cx, cz, radius, stoneBiome, Climate.COLD); }
@@ -120,11 +158,11 @@ final class RuggedPlan {
         };
         infill = inf[rng.nextInt(3)];
         roofMat = rng.nextBoolean() ? "dark_oak" : (climate == Climate.TEMPERATE ? "spruce" : w);
-        stone = new String[]{"cobblestone", "cobblestone", "mossy_cobblestone", "stone_bricks", "andesite"};
+        stone = stoneOf(climate);
         dress = new String[]{"stone_bricks", "stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks"};
         pave = stoneBiome ? new String[]{"cobblestone", "gravel", "andesite", "stone_bricks", "cobblestone"}
                 : new String[]{"dirt_path", "dirt_path", "dirt_path", "dirt_path", "dirt_path", "gravel", "coarse_dirt", "cobblestone"};
-        step = new String[]{"cobblestone_stairs", "cobblestone_stairs", "mossy_cobblestone_stairs", "stone_brick_stairs"};
+        step = stepOf(climate);
     }
 
     /** Finder + planner for one variant around (cx, cz); null when there is no site or the planner refuses it. */
@@ -160,15 +198,18 @@ final class RuggedPlan {
     /** the town the last {@link #mine} call built (readback marks for the test commands); null for other variants */
     MineTown mine;
 
+    /** a played-out mining town: every piece cut from the plan carries the flag (RuggedPiece.abandoned) */
+    boolean abandonedTown() { return mine != null && mine.abandoned; }
+
     /** mining town (MineTown): each site, each side of the downhill line for the town, until one plans */
     static RuggedPlan mine(Terrain T, int cx, int cz, long seed, boolean abandoned, List<String> why) {
         List<RuggedSites.Site> sites = RuggedSites.mines(T, cx, cz, 48);
         if (sites.isEmpty()) { why.add("finder: no summit with " + RuggedSites.mineMinRelief + "+ of fall in 60 blocks"); return null; }
         for (RuggedSites.Site s : sites) {
             int dx = s.fall().upx(), dz = s.fall().upz();
+            int px = s.x() + dx * 50, pz = s.z() + dz * 50;
+            Object[] cl = climateOf(T, px, pz, 90);   // same centre for both sides: one 961-column biome scan per site, not two
             for (int side : new int[]{1, -1}) {
-                int px = s.x() + dx * 50, pz = s.z() + dz * 50;
-                Object[] cl = climateOf(T, px, pz, 90);
                 RuggedPlan p = new RuggedPlan(T, seed, px, pz, 100, (Boolean) cl[0], (Climate) cl[1]);
                 p.refCx = Math.floorDiv(cx, 16); p.refCz = Math.floorDiv(cz, 16);
                 MineTown m = new MineTown(p, s.x(), s.z(), dx, dz, side, abandoned);
@@ -1571,7 +1612,7 @@ final class RuggedPlan {
         for (Rec p : new ArrayList<>(pieces))
             if (p.kind.equals("house") || p.kind.equals("mill") || p.kind.equals("tower")) lost += supportPass(boxColumns(p, 1));
         Map<Long, Op> before = new HashMap<>(ops);   // the camp props below are checked against what stands now
-        // illager camp at the main bridgehead: palisade across the shelf (the street cells are the gate), banners, tents, campfire, stores
+        // illager camp at the main bridgehead: palisade across the shelf (the street cells are the gate), tents, campfire, stores
         int s = sr + sg * 8, n = 0, hr = gInfo[10];
         for (int u = -10; u <= 10; u++) {
             int xx = gx + ax * s - az * u, zz = gz + az * s + ax * u;
@@ -1583,7 +1624,6 @@ final class RuggedPlan {
             else { propFoot(xx, zz, y - 1); for (int k = 0; k < 2; k++) put(xx, y + k, zz, B("spruce_fence")); }
             n++;
         }
-        for (int u : new int[]{-5, 5}) { int xx = gx + ax * sr - az * u, zz = gz + az * sr + ax * u; propFoot(xx, zz, D); banner(xx, zz, D + 1, 5, -ax * sg, -az * sg); }
         for (int i = 0; i < 2; i++) {
             int side = i == 0 ? -1 : 1, mnx = Integer.MAX_VALUE, mnz = Integer.MAX_VALUE;
             for (int k = 1; k <= 4; k++) for (int u : new int[]{2, 3, 4}) {
@@ -1603,11 +1643,5 @@ final class RuggedPlan {
         lost += supportPass(everything);
         notes.add("camp: palisade " + n + " cells, 2 tents; support pass dropped " + lost + " unsupported blocks");
         return true;
-    }
-
-    private void banner(int x, int z, int y0, int h, int fx, int fz) {
-        for (int y = y0; y < y0 + h; y++) put(x, y, z, B("spruce_fence"));
-        String[] cols = {"cyan_wool", "gray_wool"};
-        for (int i = 1; i <= 2; i++) for (int j = 0; j < 2; j++) put(x + fx * i, y0 + h - 1 - j, z + fz * i, B(cols[j]));
     }
 }

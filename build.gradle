@@ -20,6 +20,10 @@ neoForge {
     mods {
         "${mod_id}" { sourceSet(sourceSets.main) }
     }
+    unitTest {   // the workings test lays out vanilla's own mineshaft pieces, which need the game's registries
+        enable()
+        testedMod = mods."${mod_id}"
+    }
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {

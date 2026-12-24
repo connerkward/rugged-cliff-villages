@@ -31,18 +31,20 @@ public final class CliffVillages {
             TYPES.register("rugged_village", () -> () -> RuggedStructure.CODEC);
     public static final DeferredHolder<StructurePieceType, StructurePieceType> RUGGED_PART =
             PIECES.register("rugged_part", () -> (StructurePieceType) RuggedPiece::new);
+    public static final DeferredHolder<StructureType<?>, StructureType<MineWorkings>> WORKINGS =
+            TYPES.register("mine_workings", () -> () -> MineWorkings.CODEC);
 
     static final ModConfigSpec.Builder B = new ModConfigSpec.Builder();
-    /** Rugged bridge-settlement villages (RuggedStructure). Off by default. */
+    /** Rugged bridge-settlement villages (RuggedStructure). On by default since 1.4.21: the mod is these villages (MM-382). */
     public static final ModConfigSpec.BooleanValue RUGGED_VILLAGES = B
             .comment("Generate rugged bridge villages (gorge, waterfall mill, cliff stilt, terraced hillside) on real rugged terrain in new chunks. false = never.")
-            .define("ruggedVillages", false);
+            .define("ruggedVillages", true);
     public static final ModConfigSpec.DoubleValue RUGGED_CHANCE = B
             .comment("Chance a rugged-village set cell tries a site (0..1); the terrain test runs after the roll.")
             .defineInRange("ruggedVillageChance", 0.7, 0.0, 1.0);
     public static final ModConfigSpec.BooleanValue RUGGED_RAZED = B
             .comment("Also generate the illager-razed gorge village (bridge blown mid-span, razed houses, palisade camp). Needs ruggedVillages. false = never.")
-            .define("ruggedIllagerRazed", false);
+            .define("ruggedIllagerRazed", true);
     public static final ModConfigSpec.BooleanValue RAZED = B
             .comment("Razed villages (Tradewind Lib): a share of rugged villages generate razed (charred, collapsed houses, no villagers, looted chests; the share is Tradewind Lib's).",
                      "false = rugged villages are never razed this way (the illager-razed gorge village has its own flag above).")
@@ -57,7 +59,7 @@ public final class CliffVillages {
     /** Gunpowder mining towns (MineTown, MM-329). Loosened for testing (MM-D554 Q265): common, any hill with the relief; reduce with the chance / relief below. */
     public static final ModConfigSpec.BooleanValue MINE_TOWNS = B
             .comment("Generate mining towns on hills: works and headframe on the crest, flume and incline down the slope, ore works and town below. false = never.")
-            .define("mineTowns", false);
+            .define("mineTowns", true);
     public static final ModConfigSpec.DoubleValue MINE_CHANCE = B
             .comment("Chance a mining-town set cell tries a site (0..1); the terrain test runs after the roll. 1.0 = as often as the terrain allows (testing).")
             .defineInRange("mineTownChance", 1.0, 0.0, 1.0);
@@ -70,6 +72,9 @@ public final class CliffVillages {
     public static final ModConfigSpec.BooleanValue MINE_IGNORE_SPACING = B
             .comment("Mining towns ignore the Lib's major-structure spacing (never dropped for a nearby village or town, never drop one). On while testing (MM-D555 Q270); needs Tradewind Lib 0.7.8+.")
             .define("mineIgnoreMajorSpacing", true);
+    public static final ModConfigSpec.BooleanValue MINE_WORKINGS = B
+            .comment("Put a mineshaft under every mining town that has a way down to it (a stair behind the adit, the drift at the bottom of the shaft). false = the way ends in an empty chamber.")
+            .define("mineWorkings", true);
     static final ModConfigSpec SPEC = B.build();
 
     /** Hand placement (River and Canal Villages' /canaltowns place ...) runs on a thread of this name and ignores the worldgen flags and chances. */
@@ -84,6 +89,8 @@ public final class CliffVillages {
         io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX, () -> RAZED.get());
         // mining towns are never razed by the Lib overlay: their abandoned form is the played-out variant (MM-D554 Q269 B, not A)
         io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX + "rugged_mine", () -> false);
+        // the mineshaft under a mining town is no village: never charred, never given a camp
+        io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX + "mine_workings", () -> false);
         exemptMinesFromSpacing();
         NeoForge.EVENT_BUS.register(RuggedCommand.class);
     }
@@ -93,6 +100,8 @@ public final class CliffVillages {
         try {
             Class.forName("io.github.connerkward.tradewindlib.MajorMatcher").getMethod("exempt", String.class, java.util.function.BooleanSupplier.class)
                     .invoke(null, MODID + ":rugged_mine", (java.util.function.BooleanSupplier) () -> MINE_IGNORE_SPACING.get());
+            Class.forName("io.github.connerkward.tradewindlib.MajorMatcher").getMethod("exempt", String.class, java.util.function.BooleanSupplier.class)
+                    .invoke(null, MODID + ":mine_workings", (java.util.function.BooleanSupplier) () -> true);   // part of the town above, all of it underground
         } catch (ReflectiveOperationException e) {
             LOG.warn("[canaltowns] Tradewind Lib has no major-spacing exemption (needs 0.7.8+): mining towns stay subject to majorStructureSpacing");
         }
@@ -111,6 +120,7 @@ public final class CliffVillages {
         try { return RUGGED_CHANCE.get(); } catch (IllegalStateException e) { return 0.7; }
     }
     static boolean mineOn() { if (forced()) return true; try { return MINE_TOWNS.get(); } catch (IllegalStateException e) { return false; } }
+    static boolean workingsOn() { try { return MINE_TOWNS.get() && MINE_WORKINGS.get(); } catch (IllegalStateException e) { return false; } }
     static double mineChance() { if (forced()) return 1.0; try { return MINE_CHANCE.get(); } catch (IllegalStateException e) { return 1.0; } }
     static int mineRelief() { try { return MINE_RELIEF.get(); } catch (IllegalStateException e) { return 20; } }
     static double mineAbandoned() { try { return MINE_ABANDONED.get(); } catch (IllegalStateException e) { return 0.3; } }

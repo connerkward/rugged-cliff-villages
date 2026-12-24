@@ -13,11 +13,12 @@ Villages for the places where the ground will not sit still.
 - **Waterfall mill.** A village beside a waterfall, with a mill at the falls.
 - **Cliff village.** Houses on stilts and platforms down a cliff face.
 - **Terraced village.** Houses stepped up a hillside on terraces.
-- **Razed gorge village.** The gorge village after a raid, with the bridge blown out mid-span and a palisade camp. Off by default.
+- **Gunpowder mining town.** A headframe and deep shaft on the crest, works and a powder magazine down the slope, houses below. It has its own switch in the config.
+- **Razed gorge village.** The gorge village after a raid, with the bridge blown out mid-span and a palisade camp. It has its own switch in the config.
 - **Razed rugged villages.** A share of the rugged villages can now turn up razed, with burned-out buildings and no villagers. One switch in the config turns it off.
 
 ## Getting started
-Switch rugged villages on in the config (they start off), then explore steep country: they only generate on terrain that is steep enough, so a flat world will not show them.
+Explore steep country in new chunks: they only generate on terrain that is steep enough, so a flat world will not show them.
 
 ## Works with
 - **Tectonic and other tall-terrain mods:** where these villages feel at home.

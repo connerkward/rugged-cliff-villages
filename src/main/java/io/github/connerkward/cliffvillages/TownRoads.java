@@ -24,4 +24,9 @@ public final class TownRoads {
     public static int[] walkColumns(StructurePiece p) {
         return p instanceof RuggedPiece r ? r.walk.clone() : new int[0];
     }
+
+    /** True for a piece of a played-out mining town (the abandoned variant): its additions (port, mills) are ruined or skipped. False for every other piece. */
+    public static boolean abandoned(StructurePiece p) {
+        return p instanceof RuggedPiece r && r.abandoned;
+    }
 }

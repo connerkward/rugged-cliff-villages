@@ -1,0 +1,7 @@
+{
+  "type": "tradewind_cliff_villages:mine_workings",
+  "biomes": "#minecraft:is_overworld",
+  "step": "strongholds",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

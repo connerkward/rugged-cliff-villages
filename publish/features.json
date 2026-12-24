@@ -1,0 +1,87 @@
+{
+  "mod": "cliff-villages",
+  "features": [
+    {
+      "id": "gorge-village",
+      "name": "Houses on both rims of a canyon joined by a bridge",
+      "stage": "agent-tested",
+      "evidence": "unit tests RuggedPlanTest, RuggedFixtureTest (gorge fixture); docs/experiments/2026-12-16-village-placement-phase2.md",
+      "by": "agent",
+      "date": "2026-12-17",
+      "source": ""
+    },
+    {
+      "id": "waterfall-mill-village",
+      "name": "A village beside a waterfall with a mill (real Create wheel when Create is loaded) at the falls",
+      "stage": "agent-tested",
+      "evidence": "docs/experiments/2026-12-16-create-waterfall-mill.md (wheel Speed 4.0 read back, live-client grind not verified); worldgen census docs/experiments/2026-12-16-gen8-few-towns.md (2 waterfall villages in gen7); unit test RuggedPlanTest",
+      "by": "agent",
+      "date": "2026-12-17",
+      "source": ""
+    },
+    {
+      "id": "cliff-face-village",
+      "name": "Houses on stilts and platforms down a cliff face",
+      "stage": "agent-tested",
+      "evidence": "unit tests RuggedPlanTest, RuggedFixtureTest (cliff fixture)",
+      "by": "agent",
+      "date": "2026-12-17",
+      "source": ""
+    },
+    {
+      "id": "terraced-village",
+      "name": "Houses stepped up a hillside on terraces",
+      "stage": "agent-tested",
+      "evidence": "unit test RuggedFixtureTest (terrace fixture); worldgen census docs/experiments/2026-12-16-gen8-few-towns.md (gen7: 3, gen8: 4 terrace villages)",
+      "by": "agent",
+      "date": "2026-12-17",
+      "source": ""
+    },
+    {
+      "id": "razed-gorge-illager",
+      "name": "Illager-razed gorge village with the bridge blown out mid-span and a palisade camp",
+      "stage": "agent-tested",
+      "evidence": "unit tests RuggedFixtureTest (gorge_illager_razed fixture), RazedCliffTest",
+      "by": "agent",
+      "date": "2026-12-17",
+      "source": ""
+    },
+    {
+      "id": "razed-rugged-villages",
+      "name": "A share of rugged villages turn up razed, burned out with no villagers",
+      "stage": "agent-tested",
+      "evidence": "unit test RazedCliffTest",
+      "by": "agent",
+      "date": "2026-12-17",
+      "source": ""
+    },
+    {
+      "id": "gunpowder-mine-town",
+      "name": "A mine town with a flume, store and magazine on steep terrain",
+      "stage": "agent-tested",
+      "evidence": "unit test MineTownTest; docs/experiments/2026-12-16-mine-town-v1.md (two lean servers, towns generated)",
+      "by": "agent",
+      "date": "2026-12-17",
+      "source": ""
+    },
+    {
+      "id": "village-supports",
+      "name": "Stone and timber supports hold the village down to the ground, with bridges and stairs",
+      "stage": "agent-tested",
+      "evidence": "unit tests RuggedPlanTest, RuggedBudgetTest",
+      "by": "agent",
+      "date": "2026-12-17",
+      "source": ""
+    }
+  ],
+  "override": {
+    "by": "Conner",
+    "date": "2026-12-21",
+    "platforms": [
+      "curseforge",
+      "modrinth"
+    ],
+    "note": "Conner tested it and said to ship it; Modrinth: Conner asked for the newest files to be pushed, features not marked tested by Conner",
+    "source": "chat 2026-12-21, Claude Code session bcd5a6ef: \"ive tested all of these ship them\" And 2026-12-23, session 0c43c656: \"YES PUSH NEWEST MOD FILES. newer is better. should always push those. disclosure is a differnt issue\" and \"why are you asking me that its obvious\" (run this for every other mod)"
+  }
+}

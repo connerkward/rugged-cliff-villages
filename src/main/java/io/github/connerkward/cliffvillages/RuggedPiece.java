@@ -34,6 +34,8 @@ public final class RuggedPiece extends StructurePiece {
     final int[] walk, gates;
     /** set on the piece that holds the tailrace's last cell: {x, y, z} then building boxes {x0, z0, x1, z1}... the dig keeps clear of (RaceDig) */
     int[] tail = new int[0];
+    /** a played-out mining town (MineTown abandoned): read by ports and others through {@link TownRoads#abandoned}; saved only when true, so older worlds read false */
+    boolean abandoned;
 
     RuggedPiece(BoundingBox box, List<String> palette, long[] pos, int[] meta, int[] walk, int[] gates) {
         super(CliffVillages.RUGGED_PART.get(), 0, box);
@@ -45,14 +47,14 @@ public final class RuggedPiece extends StructurePiece {
         palette = new ArrayList<>();
         for (Tag s : t.getList("palette", Tag.TAG_STRING)) palette.add(s.getAsString());
         pos = t.getLongArray("pos"); meta = t.getIntArray("meta");
-        walk = t.getIntArray("walk"); gates = t.getIntArray("gates"); tail = t.getIntArray("tail");
+        walk = t.getIntArray("walk"); gates = t.getIntArray("gates"); tail = t.getIntArray("tail"); abandoned = t.getBoolean("abandoned");
     }
 
     @Override
     protected void addAdditionalSaveData(StructurePieceSerializationContext ctx, CompoundTag t) {
         ListTag l = new ListTag();
         for (String s : palette) l.add(StringTag.valueOf(s));
-        t.put("palette", l); t.putLongArray("pos", pos); t.putIntArray("meta", meta); t.putIntArray("walk", walk); t.putIntArray("gates", gates); t.putIntArray("tail", tail);
+        t.put("palette", l); t.putLongArray("pos", pos); t.putIntArray("meta", meta); t.putIntArray("walk", walk); t.putIntArray("gates", gates); t.putIntArray("tail", tail); if (abandoned) t.putBoolean("abandoned", true);
     }
 
     /** One piece per cluster of ops (see {@link RuggedPlan#clusters}), its box hugging what is built: Streams yields its carve to every piece box +-3 (S4), so a whole-chunk box would dry the stream. */
@@ -82,6 +84,7 @@ public final class RuggedPiece extends StructurePiece {
             walk = java.util.Arrays.copyOf(walk, wn);
             if (p.gate != null && p.gate[0] >= x0 && p.gate[0] <= x1 && p.gate[1] >= z0 && p.gate[1] <= z1) gates = new int[]{p.gate[0], p.gate[1], p.gate[2], p.gate[3], 1, p.gate[4]};
             RuggedPiece rp = new RuggedPiece(new BoundingBox(x0, lo, z0, x1, hi, z1), pal, pos, meta, walk, gates);
+            rp.abandoned = p.abandonedTown();
             if (p.tail != null && !tailTaken && p.tail[0] >= x0 && p.tail[0] <= x1 && p.tail[2] >= z0 && p.tail[2] <= z1 && p.tail[1] >= lo && p.tail[1] <= hi) {
                 tailTaken = true;
                 List<Integer> t = new ArrayList<>(List.of(p.tail[0], p.tail[1], p.tail[2]));
@@ -116,9 +119,12 @@ public final class RuggedPiece extends StructurePiece {
         List<BlockPos> shaped = new ArrayList<>();
         List<int[]> mounds = new ArrayList<>();
         int min = lv.getMinBuildHeight();
+        // MM-D636: a fort, lair or dungeon that shares ground with this town keeps its placement; the town's blocks (and terraforming) yield around its pieces
+        List<BoundingBox> winners = io.github.connerkward.tradewindlib.StructureYield.winners(lv, sm, cp, cb, 1);
         for (int i = 0; i < pos.length; i++) {
             BlockPos p = BlockPos.of(pos[i]);
             if (!cb.isInside(p)) continue;
+            if (!winners.isEmpty() && io.github.connerkward.tradewindlib.StructureYield.inside(winners, p)) continue;
             String st = palette.get(meta[i] >> 2);
             int kind = meta[i] & 3;
             if (kind == 3) {
@@ -163,11 +169,11 @@ public final class RuggedPiece extends StructurePiece {
         }
         if (!mounds.isEmpty()) blend(lv, mounds);
         BridgePiece.updateNeighbourShapes(lv, shaped);
-        if (tail.length >= 3 && cb.isInside(new BlockPos(tail[0], tail[1], tail[2]))) digTail(lv, cb);
+        if (tail.length >= 3 && cb.isInside(new BlockPos(tail[0], tail[1], tail[2]))) digTail(lv, cb, winners);
     }
 
     /** MM-D580 Q288 A: dig the race on to the real water in this chunk (see {@link RaceDig}); the real water, Streams' included, exists now */
-    private void digTail(WorldGenLevel lv, BoundingBox cb) {
+    private void digTail(WorldGenLevel lv, BoundingBox cb, List<BoundingBox> winners) {
         Set<Long> mine = new HashSet<>();
         for (long k : pos) mine.add(k);
         List<int[]> avoid = new ArrayList<>();
@@ -190,6 +196,7 @@ public final class RuggedPiece extends StructurePiece {
         BlockState wall = Blocks.STONE_BRICKS.defaultBlockState();
         for (int[] o : r.ops()) {
             BlockPos q = new BlockPos(o[0], o[1], o[2]);
+            if (io.github.connerkward.tradewindlib.StructureYield.inside(winners, q)) continue;
             lv.setBlock(q, o[3] == RaceDig.AIR ? Blocks.AIR.defaultBlockState() : o[3] == RaceDig.SOLID ? wall : Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
         CliffVillages.LOG.info("[canaltowns] tailrace end {},{},{}: dug {} cells on to real water at {},{},{}", tail[0], tail[1], tail[2], r.cells(), r.target()[0], r.target()[1], r.target()[2]);

@@ -21,6 +21,10 @@ final class RuggedMemo {
         final Map<Long, int[]> samples = new ConcurrentHashMap<>();
         final Map<Long, String> biomes = new ConcurrentHashMap<>();
         final Map<String, Boolean> noSite = new ConcurrentHashMap<>();
+        /** the last few mining towns planned: the town and the workings under it ask for the same one in turn */
+        final Map<Long, java.util.Optional<RuggedPlan>> mines = Collections.synchronizedMap(new java.util.LinkedHashMap<>() {
+            @Override protected boolean removeEldestEntry(Map.Entry<Long, java.util.Optional<RuggedPlan>> e) { return size() > 8; }
+        });
         void trim() {
             if (samples.size() > SAMPLE_CAP) { samples.clear(); biomes.clear(); }
             if (noSite.size() > VERDICT_CAP) noSite.clear();

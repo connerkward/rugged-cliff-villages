@@ -17,4 +17,14 @@ class PaletteWoodTest {
         for (RuggedPlan.Climate c : RuggedPlan.Climate.values())
             assertFalse(io.github.connerkward.tradewindlib.Palettes.roles(RuggedPlan.styleOf(c)).isEmpty(), "lib has no palette for " + c);
     }
+
+    /** Every climate but jungle keeps the stones it had; jungle takes mossy cobblestone (Conner 2026-12-17: use the lib for palettes). */
+    @Test void stonesComeFromTheLib() {
+        for (RuggedPlan.Climate c : new RuggedPlan.Climate[]{RuggedPlan.Climate.COLD, RuggedPlan.Climate.TEMPERATE, RuggedPlan.Climate.WARM}) {
+            assertArrayEquals(new String[]{"cobblestone", "cobblestone", "mossy_cobblestone", "stone_bricks", "andesite"}, RuggedPlan.stoneOf(c));
+            assertArrayEquals(new String[]{"cobblestone_stairs", "cobblestone_stairs", "mossy_cobblestone_stairs", "stone_brick_stairs"}, RuggedPlan.stepOf(c));
+        }
+        assertEquals("andesite", RuggedPlan.stoneOf(RuggedPlan.Climate.WARM)[4], "no terracotta in stone walls");
+        assertEquals("mossy_cobblestone", RuggedPlan.stoneOf(RuggedPlan.Climate.JUNGLE)[0]);
+    }
 }

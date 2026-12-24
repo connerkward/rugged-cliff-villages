@@ -1,0 +1,14 @@
+{
+  "structures": [
+    {
+      "structure": "tradewind_cliff_villages:mine_workings",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "minecraft:random_spread",
+    "spacing": 37,
+    "separation": 14,
+    "salt": 1347419
+  }
+}

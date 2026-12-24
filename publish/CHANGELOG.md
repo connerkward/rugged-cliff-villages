@@ -2,6 +2,24 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Jar name: `cliff-villages-neoforge-1.21.1-<version>.jar`.
 
+## [1.4.26]
+
+- Illagers now hold some razed villages and played-out mining towns, with a camp nearby.
+- Every mining town has a mineshaft under it, reached from the adit and the shaft.
+- Village stone walls use shared palettes: no terracotta, and only jungle villages change, to mossy stone.
+
+## [1.4.22]
+
+- Everything in the mod now generates by default: rugged villages, mining towns and the razed gorge village. A world that already has a config file keeps its own settings (`ruggedVillages`, `mineTowns`, `ruggedIllagerRazed`), so switch them on there if you want them. Only new chunks are affected.
+
+## [1.4.19]
+
+- New: gunpowder mining towns on hillsides, with a headframe, a deep shaft, a flume and a powder magazine. Some are played out and abandoned. Off by default.
+- Waterfall villages are only built at real waterfalls, and the mill has a working water wheel when Create is installed.
+- Houses and platforms no longer hang half in the air.
+- Rugged villages as a whole are still off by default; switch them on in the config.
+- Needs Tradewind Lib 0.7.28 or newer.
+
 ## [1.0.2]
 
 ### Added
