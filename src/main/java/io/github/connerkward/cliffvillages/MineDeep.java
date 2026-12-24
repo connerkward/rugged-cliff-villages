@@ -29,6 +29,18 @@ final class MineDeep {
     private final List<int[]> lamps = new ArrayList<>();
     private final Map<Long, String> timber = new LinkedHashMap<>();
 
+    /** where another tunnel may leave the stair (a landing's outer walls): the wall cell's x, first air y, z, and the way out dx, dz */
+    final List<int[]> mouths = new ArrayList<>();
+    /** the galleries and the chamber as boxes x0, y0, z0, x1, y1, z1 */
+    final List<int[]> ways = new ArrayList<>();
+    private void way(int ua, int ub, int va, int vb, int y0, int y1) {
+        int[] r = m.rect(ua, ub, va, vb);
+        ways.add(new int[]{r[0], y0, r[1], r[0] + r[2] - 1, y1, r[1] + r[3] - 1});
+    }
+    private void mouth(int u, int level, int v, int du, int dv) {
+        mouths.add(new int[]{m.X(u, v), level + 1, m.Z(u, v), m.dx * du + m.lx * dv, m.dz * du + m.lz * dv});
+    }
+
     /** the chamber: world min corner and floor y; null = no way down here */
     int[] room;
     boolean byShaft;
@@ -73,6 +85,7 @@ final class MineDeep {
         for (int x = x0; x < x0 + FLOOR; x++) for (int z = z0; z < z0 + FLOOR; z++) floor.put(RuggedPlan.key(x, y, z), "");
         for (int x = x0; x < x0 + ROOM; x++) for (int z = z0; z < z0 + ROOM; z++) for (int h = 1; h <= 3; h++) open.add(RuggedPlan.key(x, y + h, z));
         room = new int[]{x0, y, z0};
+        ways.add(new int[]{x0 - 1, y - 1, z0 - 1, x0 + FLOOR, y + 6, z0 + FLOOR});
 
         // the stair: round a 3 x 3 core of rock, three steps down and a landing on every side
         for (int v = -1; v <= 0; v++) { hole(us, m.yW, v, 3); floor(us, m.yW, v, null); }
@@ -87,6 +100,8 @@ final class MineDeep {
                 hole(u, level, v, 3); floor(u, level, v, null);
                 if (corner) {
                     lamps.add(new int[]{u, level + 3, v});
+                    mouth(u, level, v + Integer.signum(v), 0, Integer.signum(v));
+                    if (u == us - 5) mouth(us - 6, level, v, -1, 0);
                     int t = du; du = dv; dv = -t;          // (0,-1) -> (-1,0) -> (0,1) -> (1,0)
                 }
             } else {
@@ -111,6 +126,8 @@ final class MineDeep {
 
     /** a gallery 3 wide from (u, v) at floor y0 to the chamber: along u first (falling to y1 on the way), then along v */
     private void gallery(int u, int v, int y0, int y1, int uT, int vT) {
+        way(u, uT, v - 2, v + 2, Math.min(y0, y1) - 1, Math.max(y0, y1) + 4);
+        way(uT - 2, uT + 2, v, vT, y1 - 1, y1 + 4);
         int y = y0, du = -1, n = 0;
         for (; u >= uT; u += du, n++) {
             if (y > y1 && n > 0) { for (int w = -1; w <= 1; w++) { floor(u, y, v + w, m.B("cobblestone_stairs", "facing", m.fDown)); hole(u, y, v + w, 3); } y--; continue; }

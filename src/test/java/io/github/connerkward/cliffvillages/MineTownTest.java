@@ -394,6 +394,27 @@ class MineTownTest {
         assertTrue(most > 20, "the biggest of 40 mineshafts has " + most + " pieces");
     }
 
+    /** the ore line's tunnel leaves by the stair's outer wall: reached from the portal, a wall until it is cut, and nothing else of the mine right behind it */
+    @Test void aTunnelMayLeaveTheStair() {
+        for (String variant : new String[]{"mine", "mine_abandoned"}) {
+            RuggedPlan p = town(variant, true);
+            Set<Long> reached = walk(p, p.mine.marks.get("portal"));
+            assertTrue(p.mine.deep.mouths.size() > 10, "mouths " + p.mine.deep.mouths.size());
+            int[][] solid = MineLine.solid(p);
+            for (int[] m : p.mine.deep.mouths) {
+                assertEquals(1, Math.abs(m[3]) + Math.abs(m[4]), Arrays.toString(m));
+                assertTrue(reached.contains(RuggedPlan.key(m[0] - m[3], m[1], m[2] - m[4])), variant + ": nobody can stand before " + Arrays.toString(m));
+                assertFalse(reached.contains(RuggedPlan.key(m[0], m[1], m[2])), variant + ": open already " + Arrays.toString(m));
+                assertFalse(reached.contains(RuggedPlan.key(m[0] + m[3], m[1], m[2] + m[4])), variant + ": leads back into the mine " + Arrays.toString(m));
+            }
+            for (long k : reached) {
+                int x = net.minecraft.core.BlockPos.getX(k), y = net.minecraft.core.BlockPos.getY(k), z = net.minecraft.core.BlockPos.getZ(k);
+                if (HILL.ground(x, z) - y < 6) continue;
+                assertTrue(Arrays.stream(solid).anyMatch(b -> x >= b[0] && y >= b[1] && z >= b[2] && x <= b[3] && y <= b[4] && z <= b[5]), variant + ": a way underground a tunnel could cut into, " + x + " " + y + " " + z);
+            }
+        }
+    }
+
     /** a narrow crest: the hill falls away 10 blocks behind the works, so the adit is cut short and the stair goes down inside the rock there is */
     @Test void aNarrowHillStillHasAWayDown() {
         RuggedPlan.Terrain ridge = RuggedPlanTest.terrain((x, z) -> x < 0 ? Math.max(80, 140 + x * 2) : Math.max(80, 140 - (int) Math.floor(x * 0.6)), (x, z) -> -999);

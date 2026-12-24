@@ -2,6 +2,15 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Jar name: `cliff-villages-neoforge-1.21.1-<version>.jar`.
 
+## [1.4.30]
+
+- The bridge of a gorge village has its roof only over the gap itself. Before, it was roofed from rim to rim, a tunnel of up to 78 blocks even over a shallow valley. The approaches are an open stone deck with parapets. New land only.
+- The blown-up bridge of the razed gorge village has no loose blocks hanging in its gap.
+
+## [1.4.27]
+
+- With Rope Unify 1.2.0 installed, a mining town has an ore line where its hill has room: a station, a cable down to an ore tower, and a tunnel with a track from the station to the town's mine. New land only.
+
 ## [1.4.26]
 
 - Illagers now hold some razed villages and played-out mining towns, with a camp nearby.

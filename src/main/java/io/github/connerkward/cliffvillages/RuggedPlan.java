@@ -1194,6 +1194,17 @@ final class RuggedPlan {
         }
     }
 
+    /** The roof of a gorge bridge: over what stands this many blocks above the ground, and at least this long. */
+    static final int COVERED_OVER = 9, COVERED_MIN = 14;
+    int[] covered;         // first and last s of the roofed part (after gorge())
+
+    /** How far the ground lies below the deck at this place along the bridge, by its highest column. */
+    private int lowBy(int gx, int gz, int ax, int az, int s, int D) {
+        int top = Integer.MIN_VALUE;
+        for (int u = -2; u <= 2; u++) top = Math.max(top, gl(gx + ax * s - az * u, gz + az * s + ax * u));
+        return D - top;
+    }
+
     int[] gInfo;           // ax, az, gx, gz, sA, sB, D, fl, sg0, sr0, hr0 (after gorge(); the razed variant needs it)
 
     boolean gorge(int x, int z) {
@@ -1257,7 +1268,23 @@ final class RuggedPlan {
         archBody(gx, gz, ax, az, D, ysp, sL_, sR_, Math.min(sA, sB) - 1, Math.max(sA, sB) + 1, 3);
         notes.add("stone arch: springs at y " + ysp + ", chord " + (sR_ - sL_ - 1) + ", deck " + D);
         int b0 = Math.min(sA, sB) + 2, b1 = Math.max(sA, sB) - 2;
+        // roofed only where the deck is well clear of the ground: over a shallow valley a roof from rim to rim is out of scale with the town (MM-105)
+        int c0 = b0, c1 = b1;
+        while (c1 - c0 > COVERED_MIN && lowBy(gx, gz, ax, az, c0, D) < COVERED_OVER) c0++;
+        while (c1 - c0 > COVERED_MIN && lowBy(gx, gz, ax, az, c1, D) < COVERED_OVER) c1--;
+        covered = new int[]{c0 - 1, c1 + 1};
+        notes.add("roofed " + (c1 - c0 + 3) + " of " + (b1 - b0 + 3));
         for (int s = b0 - 1; s <= b1 + 1; s++) {
+            if (s < c0 - 1 || s > c1 + 1) {                                  // the approach: an open stone deck between parapets
+                for (int u = -3; u <= 3; u++) {
+                    int xx = gx + ax * s - az * u, zz = gz + az * s + ax * u;
+                    clear(xx, zz, D + 1, D + 8);
+                    put(xx, D, zz, B(pick(new String[]{"stone_bricks", "stone_bricks", "cobblestone", "mossy_stone_bricks", "cracked_stone_bricks"})));
+                    if (Math.abs(u) == 3) put(xx, D + 1, zz, B("cobblestone_wall"));
+                    block(xx, zz);
+                }
+                continue;
+            }
             for (int u = -3; u <= 3; u++) {
                 int xx = gx + ax * s - az * u, zz = gz + az * s + ax * u;
                 clear(xx, zz, D + 1, D + 8);
@@ -1266,7 +1293,7 @@ final class RuggedPlan {
             }
             for (int u : new int[]{-2, 2}) {
                 int xx = gx + ax * s - az * u, zz = gz + az * s + ax * u;
-                boolean postb = (s - b0) % 4 == 0 || s == b0 - 1 || s == b1 + 1;
+                boolean postb = (s - c0) % 4 == 0 || s == c0 - 1 || s == c1 + 1;
                 for (int y = D + 1; y < D + 4; y++) {
                     if (postb) put(xx, y, zz, B("spruce_log", "axis", "y"));
                     else if (y == D + 1) put(xx, y, zz, B("spruce_planks"));
@@ -1284,9 +1311,9 @@ final class RuggedPlan {
             }
             int xx = gx + ax * s, zz = gz + az * s;
             put(xx, D + 6, zz, B("dark_oak_planks")); put(xx, D + 7, zz, B("dark_oak_slab", "type", "bottom"));
-            if ((s - b0) % 8 == 2) put(xx, D + 5, zz, B("lantern"));
+            if ((s - c0) % 8 == 2) put(xx, D + 5, zz, B("lantern"));
         }
-        for (int s : new int[]{b0 - 1, b1 + 1}) {
+        for (int s : new int[]{c0 - 1, c1 + 1}) {
             for (int u = -1; u <= 1; u++) put(gx + ax * s - az * u, D + 5, gz + az * s + ax * u, B("spruce_planks"));
             put(gx + ax * s, D + 4, gz + az * s, B("stripped_dark_oak_log", "axis", ax != 0 ? "z" : "x"));
         }
@@ -1581,10 +1608,11 @@ final class RuggedPlan {
         ruinSeed ^= ((long) cx * 0x9E3779B97F4A7C15L) ^ ((long) cz * 0xC2B2AE3D27D4EB4FL);
         int lo = Math.min(sA, sB), hi = Math.max(sA, sB), m = (lo + hi) / 2, w = Math.max(3, (hi - lo) / 4);
         // bridge: middle blown out back to the original terrain, scorched stubs at both ends
+        int[][] torn = new int[2][11];           // how far each row of the deck is torn back, on either side: a ragged edge, and no column left standing by itself beyond it
+        for (int[] t : torn) for (int k = 0; k < 11; k++) t[k] = w + rng.nextInt(3) - 1;
         for (int s = lo - 3; s <= hi + 3; s++) for (int u = -5; u <= 5; u++) {
             int xx = gx + ax * s - az * u, zz = gz + az * s + ax * u;
-            int j = Math.abs(Math.abs(s - m) - w) <= 1 ? rng.nextInt(3) - 1 : 0;
-            boolean blow = Math.abs(s - m) <= w + j;
+            boolean blow = Math.abs(s - m) <= torn[s < m ? 0 : 1][u + 5];
             for (Long k : new ArrayList<>(ops.keySet())) {
                 int kx = net.minecraft.core.BlockPos.getX(k), kz = net.minecraft.core.BlockPos.getZ(k), ky = net.minecraft.core.BlockPos.getY(k);
                 if (kx != xx || kz != zz || ky < fl - 1) continue;

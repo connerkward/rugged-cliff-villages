@@ -34,6 +34,9 @@ public final class CliffVillages {
     public static final DeferredHolder<StructureType<?>, StructureType<MineWorkings>> WORKINGS =
             TYPES.register("mine_workings", () -> () -> MineWorkings.CODEC);
 
+    public static final DeferredHolder<StructureType<?>, StructureType<MineLine>> MINE_LINE =
+            TYPES.register("mine_line", () -> () -> MineLine.CODEC);
+
     static final ModConfigSpec.Builder B = new ModConfigSpec.Builder();
     /** Rugged bridge-settlement villages (RuggedStructure). On by default since 1.4.21: the mod is these villages (MM-382). */
     public static final ModConfigSpec.BooleanValue RUGGED_VILLAGES = B
@@ -75,6 +78,9 @@ public final class CliffVillages {
     public static final ModConfigSpec.BooleanValue MINE_WORKINGS = B
             .comment("Put a mineshaft under every mining town that has a way down to it (a stair behind the adit, the drift at the bottom of the shaft). false = the way ends in an empty chamber.")
             .define("mineWorkings", true);
+    public static final ModConfigSpec.BooleanValue MINE_LINES = B
+            .comment("Give mining towns an ore line where the hill has room: a cable down another side of the hill, reached from the town's mine by a tunnel. Needs Rope Unify and Ropeway. false = never.")
+            .define("mineLines", true);
     static final ModConfigSpec SPEC = B.build();
 
     /** Hand placement (River and Canal Villages' /canaltowns place ...) runs on a thread of this name and ignores the worldgen flags and chances. */
@@ -91,6 +97,7 @@ public final class CliffVillages {
         io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX + "rugged_mine", () -> false);
         // the mineshaft under a mining town is no village: never charred, never given a camp
         io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX + "mine_workings", () -> false);
+        io.github.connerkward.tradewindlib.RazedTowns.registerOwner(RazedCliff.PREFIX + "mine_line", () -> false);
         exemptMinesFromSpacing();
         NeoForge.EVENT_BUS.register(RuggedCommand.class);
     }
@@ -102,6 +109,8 @@ public final class CliffVillages {
                     .invoke(null, MODID + ":rugged_mine", (java.util.function.BooleanSupplier) () -> MINE_IGNORE_SPACING.get());
             Class.forName("io.github.connerkward.tradewindlib.MajorMatcher").getMethod("exempt", String.class, java.util.function.BooleanSupplier.class)
                     .invoke(null, MODID + ":mine_workings", (java.util.function.BooleanSupplier) () -> true);   // part of the town above, all of it underground
+            Class.forName("io.github.connerkward.tradewindlib.MajorMatcher").getMethod("exempt", String.class, java.util.function.BooleanSupplier.class)
+                    .invoke(null, MODID + ":mine_line", (java.util.function.BooleanSupplier) () -> true);   // part of the town too
         } catch (ReflectiveOperationException e) {
             LOG.warn("[canaltowns] Tradewind Lib has no major-spacing exemption (needs 0.7.8+): mining towns stay subject to majorStructureSpacing");
         }
@@ -121,6 +130,7 @@ public final class CliffVillages {
     }
     static boolean mineOn() { if (forced()) return true; try { return MINE_TOWNS.get(); } catch (IllegalStateException e) { return false; } }
     static boolean workingsOn() { try { return MINE_TOWNS.get() && MINE_WORKINGS.get(); } catch (IllegalStateException e) { return false; } }
+    static boolean linesOn() { try { return MINE_TOWNS.get() && MINE_LINES.get(); } catch (IllegalStateException e) { return false; } }
     static double mineChance() { if (forced()) return 1.0; try { return MINE_CHANCE.get(); } catch (IllegalStateException e) { return 1.0; } }
     static int mineRelief() { try { return MINE_RELIEF.get(); } catch (IllegalStateException e) { return 20; } }
     static double mineAbandoned() { try { return MINE_ABANDONED.get(); } catch (IllegalStateException e) { return 0.3; } }

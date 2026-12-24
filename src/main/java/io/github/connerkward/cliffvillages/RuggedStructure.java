@@ -245,6 +245,16 @@ public final class RuggedStructure extends Structure implements CoarseExistence 
         return q;
     }
 
+    /** The river plan covers everything a site search reads round (x, z), or there are no planned rivers at all. */
+    @Override
+    public boolean settled(GenerationContext ctx) { return riversKnown(ctx.chunkPos().getMiddleBlockX(), ctx.chunkPos().getMiddleBlockZ()); }
+
+    static boolean riversKnown(int x, int z) {
+        StreamsPlan sp = StreamsPlans.current();
+        return sp instanceof NoPlan || sp.ready(x - RIVER_REACH, z - RIVER_REACH, x + RIVER_REACH, z + RIVER_REACH);
+    }
+    private static final int RIVER_REACH = 240;
+
     /**
      * The site search shared by the start ({@code real}) and the rival test: sea gate (cheap half), the waterfall's S3 stream-want, the relief
      * prefilter, the bounded planner and the footprint sea gate. Null = no village here. {@code planVariant} is the rolled variant (mine_abandoned).
@@ -272,13 +282,19 @@ public final class RuggedStructure extends Structure implements CoarseExistence 
         Noise noise = new Noise(ctx);
         String vkey = variant + "@" + ctx.chunkPos().toLong();
         if (noise.memo.noSite.containsKey(vkey)) return null;
+        // the same answer from an earlier session or another variant's search; never on Country Roads' predicted heights
+        var none = HeightMode.mode(ctx.heightAccessor()) != 0 || CliffVillages.forced() ? null
+                : io.github.connerkward.tradewindlib.WorldFacts.of(ctx.randomState()).table("no site " + variant + "/" + planVariant);
+        if (none != null && none.get(ctx.chunkPos().toLong()) == 1) return null;
         int budget = mine() ? MAX_SAMPLES_MINE : MAX_SAMPLES;
         RuggedBudget bud = new RuggedBudget(noise, budget);
         List<String> refusals = new ArrayList<>();
+        boolean rivers = riversKnown(cx, cz);   // asked first: the plan can come in while the search runs on what it had
         RuggedPlan p = RuggedSites.search(bud, variant, planVariant, cx, cz, seed, refusals);
         if (p == null && !refusals.isEmpty()) log.accept("[canaltowns] rugged " + planVariant + ": " + refusals);
         if (bud.over) log.accept("[canaltowns] rugged " + variant + " at chunk " + ctx.chunkPos() + ": over " + budget + " grid samples, no site");
-        if (p == null) { noise.memo.trim(); noise.memo.noSite.put(vkey, Boolean.TRUE); }
+        // "No site" is remembered only when it was found with the rivers known: Streams plans a place when its first chunk starts, and road planning asks long before (MM-383)
+        if (p == null) { noise.memo.trim(); if (rivers) { noise.memo.noSite.put(vkey, Boolean.TRUE); if (none != null) none.put(ctx.chunkPos().toLong(), 1); } }
         log.accept("[canaltowns] rugged " + variant + " at chunk " + ctx.chunkPos() + ": " + (p == null ? "no site" : "planned") + " (" + (System.currentTimeMillis() - t0)
                 + " ms, " + bud.samples() + " columns)" + (real ? "" : " [rival test]"));
         if (p == null) return null;

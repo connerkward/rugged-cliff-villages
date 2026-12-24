@@ -9,6 +9,9 @@ out. On by default since 1.4.22 (`mineTowns`; frequency `mineTownChance` / `mine
 with it the wheels and gearing are real; without it they are timber. With Streams Reflowing, tag the structure in
 `streamsreflowing:always_generates` or Streams deletes towns that meet its planned water.
 
+With Rope Unify a mining town has an ore line where the hill has room (1.4.27, `mine_line`, off: `mineLines`): it starts with the town like the
+workings, and a tunnel leaves the stair by one of its landings.
+
 Under a mining town lies a mineshaft you can walk to (1.4.23): a stair winds down behind the adit, and the drift at the bottom of the shaft runs on to
 the same chamber. The mineshaft is vanilla's own, laid out as `tradewind_cliff_villages:mine_workings` (off: `mineWorkings`); its galleries keep 8 blocks of
 rock over them and stay clear of the town. A hill without the rock for the stair keeps a short blind adit. New chunks only.
